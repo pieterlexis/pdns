@@ -88,6 +88,9 @@ const std::map<const std::string, uint16_t> QType::names = {
   {"RESINFO", 261},
   {"WALLET", 262},
   {"DLV", 32769},
+  {"DELEG", 61440},
+  {"DELEGPARAM", 61696},
+
 #if !defined(RECURSOR)
   {"ALIAS", 65401},
   {"LUA", 65402},
