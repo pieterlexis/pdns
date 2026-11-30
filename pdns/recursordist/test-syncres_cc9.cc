@@ -1,5 +1,6 @@
 #ifndef BOOST_TEST_DYN_LINK
 #define BOOST_TEST_DYN_LINK
+#include "syncres.hh"
 #endif
 
 #include <boost/test/unit_test.hpp>
@@ -767,7 +768,8 @@ BOOST_AUTO_TEST_CASE(test_getDSRecords_multialgo)
   });
 
   dsset_t dsSet;
-  auto state = sr->getDSRecords(target, dsSet, false, 0, "", false);
+  SyncRes::Context context;
+  auto state = sr->getDSRecords(context, target, dsSet, false, "", false);
   BOOST_CHECK_EQUAL(state, vState::Secure);
   BOOST_REQUIRE_EQUAL(dsSet.size(), 1U);
   for (const auto& dsRecord : dsSet) {
@@ -820,7 +822,8 @@ BOOST_AUTO_TEST_CASE(test_getDSRecords_multialgo_all_sha)
   });
 
   dsset_t dsSet;
-  auto state = sr->getDSRecords(target, dsSet, false, 0, "", false);
+  SyncRes::Context context;
+  auto state = sr->getDSRecords(context, target, dsSet, false, "", false);
   BOOST_CHECK_EQUAL(state, vState::Secure);
   BOOST_REQUIRE_EQUAL(dsSet.size(), 2U);
   for (const auto& dsRecord : dsSet) {
@@ -873,7 +876,8 @@ BOOST_AUTO_TEST_CASE(test_getDSRecords_multialgo_two_highest)
   });
 
   dsset_t dsSet;
-  auto state = sr->getDSRecords(target, dsSet, false, 0, "", false);
+  SyncRes::Context context;
+  auto state = sr->getDSRecords(context, target, dsSet, false, "", false);
   BOOST_CHECK_EQUAL(state, vState::Secure);
   BOOST_REQUIRE_EQUAL(dsSet.size(), 2U);
   for (const auto& dsRecord : dsSet) {

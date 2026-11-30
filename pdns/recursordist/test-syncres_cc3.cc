@@ -1342,7 +1342,7 @@ BOOST_AUTO_TEST_CASE(test_forward_zone_recurse_rd_dnssec_nodata_bogus)
 BOOST_AUTO_TEST_CASE(test_forward_zone_recurse_rd_dnssec_cname_wildcard_expanded)
 {
   std::unique_ptr<SyncRes> testSR;
-  initSR(testSR, true);
+  initSR(testSR, true, true);
 
   setDNSSECValidation(testSR, DNSSECMode::ValidateAll);
 
