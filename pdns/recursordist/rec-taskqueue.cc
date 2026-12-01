@@ -191,7 +191,8 @@ static void tryDoT(const struct timeval& now, bool logErrors, const pdns::Resolv
   bool exceptionOccurred = true;
   try {
     log->info(Logr::Debug, "trying DoT");
-    bool tryOK = resolver.tryDoT(task.d_qname, QType(task.d_qtype), task.d_nsname, task.d_ip, now.tv_sec);
+    SyncRes::Context context;
+    bool tryOK = resolver.tryDoT(context, task.d_qname, QType(task.d_qtype), task.d_nsname, task.d_ip, now.tv_sec);
     exceptionOccurred = false;
     log->info(Logr::Debug, "done", "ok", Logging::Loggable(tryOK));
   }

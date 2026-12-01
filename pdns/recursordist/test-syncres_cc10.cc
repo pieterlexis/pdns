@@ -1,5 +1,6 @@
 #ifndef BOOST_TEST_DYN_LINK
 #define BOOST_TEST_DYN_LINK
+#include "syncres.hh"
 #endif
 
 #include <boost/test/unit_test.hpp>
@@ -2347,7 +2348,8 @@ static void runDoTProbes(std::unique_ptr<SyncRes>& resolver)
 {
   while (getTaskSize() > 0) {
     auto task = taskQueuePop();
-    resolver->tryDoT(task.d_qname, QType(task.d_qtype), task.d_nsname, task.d_ip, resolver->getNow().tv_sec);
+    SyncRes::Context context;
+    resolver->tryDoT(context, task.d_qname, QType(task.d_qtype), task.d_nsname, task.d_ip, resolver->getNow().tv_sec);
   }
 }
 
