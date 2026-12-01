@@ -2874,7 +2874,7 @@ static void addTTLModifiedRecords(vector<DNSRecord>& records, const uint32_t ttl
   }
 }
 
-void SyncRes::computeNegCacheValidationStatus(const NegCache::NegCacheEntry& negEntry, const DNSName& qname, const QType qtype, const int res, vState& state, unsigned int depth, const string& prefix)
+void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, const QType qtype, const int res, unsigned int depth, const string& prefix)
 {
   tcache_t tcache;
   reapRecordsFromNegCacheEntryForValidation(tcache, negEntry.authoritySOA.records);
@@ -2890,35 +2890,35 @@ void SyncRes::computeNegCacheValidationStatus(const NegCache::NegCacheEntry& neg
 
     const DNSName& owner = entry.first.name;
     vState recordState = getValidationStatus(owner, !entry.second.signatures.empty(), QType(entry.first.type) == QType::DS, depth, prefix);
-    if (state == vState::Indeterminate) {
-      state = recordState;
+    if (context.state == vState::Indeterminate) {
+      context.state = recordState;
     }
 
     if (recordState == vState::Secure) {
       recordState = SyncRes::validateRecordsWithSigs(depth, prefix, qname, qtype, owner, QType(entry.first.type), entry.second.records, entry.second.signatures);
     }
 
-    if (recordState != vState::Indeterminate && recordState != state) {
-      updateValidationState(qname, state, recordState, prefix);
-      if (state != vState::Secure) {
+    if (recordState != vState::Indeterminate && recordState != context.state) {
+      updateValidationState(qname, context.state, recordState, prefix);
+      if (context.state != vState::Secure) {
         break;
       }
     }
   }
 
-  if (state == vState::Secure) {
+  if (context.state == vState::Secure) {
     vState neValidationState = negEntry.d_validationState;
     dState expectedState = res == RCode::NXDomain ? dState::NXDOMAIN : dState::NXQTYPE;
     dState denialState = getDenialValidationState(negEntry, expectedState, false, prefix);
-    updateDenialValidationState(qname, neValidationState, negEntry.d_name, state, denialState, expectedState, qtype == QType::DS, depth, prefix);
+    updateDenialValidationState(qname, neValidationState, negEntry.d_name, context.state, denialState, expectedState, qtype == QType::DS, depth, prefix);
   }
-  if (state != vState::Indeterminate) {
+  if (context.state != vState::Indeterminate) {
     /* validation succeeded, let's update the cache entry so we don't have to validate again */
     std::optional<time_t> capTTD = std::nullopt;
-    if (vStateIsBogus(state)) {
+    if (vStateIsBogus(context.state)) {
       capTTD = d_now.tv_sec + s_maxbogusttl;
     }
-    g_negCache->updateValidationStatus(negEntry.d_name, negEntry.d_qtype, state, capTTD);
+    g_negCache->updateValidationStatus(negEntry.d_name, negEntry.d_qtype, context.state, capTTD);
   }
 }
 
@@ -3008,7 +3008,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
 
     if (!wasAuthZone && shouldValidate() && context.state == vState::Indeterminate) {
       LOG(prefix << qname << ": Got vState::Indeterminate state for records retrieved from the negative cache, validating.." << endl);
-      computeNegCacheValidationStatus(negEntry, qname, qtype, res, context.state, depth, prefix);
+      computeNegCacheValidationStatus(context, negEntry, qname, qtype, res, depth, prefix);
 
       if (context.state != cachedState && vStateIsBogus(context.state)) {
         sttl = std::min(sttl, s_maxbogusttl);
