@@ -2910,7 +2910,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     vState neValidationState = negEntry.d_validationState;
     dState expectedState = res == RCode::NXDomain ? dState::NXDOMAIN : dState::NXQTYPE;
     dState denialState = getDenialValidationState(negEntry, expectedState, false, prefix);
-    updateDenialValidationState(qname, neValidationState, negEntry.d_name, context.state, denialState, expectedState, qtype == QType::DS, depth, prefix);
+    updateDenialValidationState(context, qname, neValidationState, negEntry.d_name, denialState, expectedState, qtype == QType::DS, depth, prefix);
   }
   if (context.state != vState::Indeterminate) {
     /* validation succeeded, let's update the cache entry so we don't have to validate again */
@@ -5191,7 +5191,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(unsigned int depth, const string&
   return RCode::NoError;
 }
 
-void SyncRes::updateDenialValidationState(const DNSName& qname, vState& neValidationState, const DNSName& neName, vState& state, const dState denialState, const dState expectedState, bool isDS, unsigned int depth, const string& prefix)
+void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, const dState denialState, const dState expectedState, bool isDS, unsigned int depth, const string& prefix)
 {
   if (denialState == expectedState) {
     neValidationState = vState::Secure;
@@ -5232,7 +5232,7 @@ void SyncRes::updateDenialValidationState(const DNSName& qname, vState& neValida
       }
     }
   }
-  updateValidationState(qname, state, neValidationState, prefix);
+  updateValidationState(qname, context.state, neValidationState, prefix);
 }
 
 dState SyncRes::getDenialValidationState(const NegCache::NegCacheEntry& negEntry, const dState expectedState, bool referralToUnsigned, const string& prefix)
@@ -6039,7 +6039,7 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
       auto recordState = getValidationStatus(rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS, depth, prefix);
       if (recordState == vState::Secure) {
         dState denialState = getDenialValidationState(negEntry, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, false, prefix);
-        updateDenialValidationState(qname, negEntry.d_validationState, negEntry.d_name, context.state, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, depth, prefix);
+        updateDenialValidationState(context, qname, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, depth, prefix);
       }
       else {
         negEntry.d_validationState = recordState;
