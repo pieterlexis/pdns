@@ -768,7 +768,7 @@ private:
 
   vState checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int depth, const std::string& prefix, unsigned int wildcardLabelsCount);
 
-  tcache_t validateSignatures(const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse, vState& state, unsigned int depth);
+  tcache_t validateSignatures(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse, unsigned int depth);
   void checkDenialOfExistence(Context& context, unsigned int depth, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache);
 
   void setUpdatingRootNS()

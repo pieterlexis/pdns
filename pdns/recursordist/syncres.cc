@@ -4396,7 +4396,7 @@ static void determineAnswerType(LWResult& lwr, bool haveAnswers)
   }
 }
 
-SyncRes::tcache_t SyncRes::validateSignatures(const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse, vState& state, unsigned int depth)
+SyncRes::tcache_t SyncRes::validateSignatures(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse, unsigned int depth)
 {
   SyncRes::tcache_t tcache;
   MemRecursorCache::AuthRecsVec authorityRecs;
@@ -4534,9 +4534,9 @@ SyncRes::tcache_t SyncRes::validateSignatures(const std::string& prefix, LWResul
         LOG(prefix << qname << ": Skipping validation because the current state is " << recordState << endl);
       }
 
-      LOG(prefix << qname << ": Validation result is " << recordState << ", current state is " << state << endl);
-      if (state != recordState) {
-        updateValidationState(qname, state, recordState, prefix);
+      LOG(prefix << qname << ": Validation result is " << recordState << ", current state is " << context.state << endl);
+      if (context.state != recordState) {
+        updateValidationState(qname, context.state, recordState, prefix);
       }
     }
     tCacheEntry.second.validationState = recordState;
@@ -6078,7 +6078,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
 
   normalizeTTLs(lwr.d_answerType, lwr.d_records, d_updatingRootNS, ednsmask.has_value(), s_maxcachettl, s_minimumTTL, s_minimumECSTTL, s_maxnegttl);
 
-  auto tcache = validateSignatures(prefix, lwr, qname, qtype, auth, wasForwarded && sendRDQuery, context.state, depth);
+  auto tcache = validateSignatures(context, prefix, lwr, qname, qtype, auth, wasForwarded && sendRDQuery, depth);
   // will also update the negative cache
   checkDenialOfExistence(context, depth, prefix, lwr, qname, qtype, auth, tcache);
 
