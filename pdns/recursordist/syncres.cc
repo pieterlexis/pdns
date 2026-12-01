@@ -5284,7 +5284,7 @@ vState SyncRes::checkWildcardProof(const DNSName& name, const QType& type, const
   return tmpState;
 }
 
-bool SyncRes::processRecords(const std::string& prefix, const DNSName& qname, const QType qtype, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, vState& state, int& rcode, unsigned int depth) // // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::processRecords(Context& context, const std::string& prefix, const DNSName& qname, const QType qtype, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode, unsigned int depth) // // NOLINT(readability-function-cognitive-complexity)
 {
   bool done = false;
   DNSName dnameTarget;
@@ -5443,15 +5443,15 @@ bool SyncRes::processRecords(const std::string& prefix, const DNSName& qname, co
      Otherwise we need to deal with it. */
   if (referralOnDS && !negindic) {
     LOG(prefix << qname << ": Got a referral to the child zone for a DS query without a negative indication (missing SOA in authority), treating that as a NODATA" << endl);
-    if (!vStateIsBogus(state)) {
+    if (!vStateIsBogus(context.state)) {
       auto recordState = getValidationStatus(qname, false, true, depth, prefix);
       if (recordState == vState::Secure) {
         /* we are in a secure zone, got a referral to the child zone on a DS query, no denial, that's wrong */
         LOG(prefix << qname << ": NODATA without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
-        updateValidationState(qname, state, vState::BogusMissingNegativeIndication, prefix);
+        updateValidationState(qname, context.state, vState::BogusMissingNegativeIndication, prefix);
       }
-      else if (state == vState::Indeterminate) {
-        updateValidationState(qname, state, recordState, prefix);
+      else if (context.state == vState::Indeterminate) {
+        updateValidationState(qname, context.state, recordState, prefix);
       }
     }
 
@@ -6091,7 +6091,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
   DNSName newauth;
   DNSName newtarget;
 
-  bool done = processRecords(prefix, qname, qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, context.state, *rcode, depth);
+  bool done = processRecords(context, prefix, qname, qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode, depth);
 
   // If we both have a CNAME and an answer, let the CNAME take precedence. This *should* not happen
   // (because CNAMEs cannot co-exist with other records), but reality says otherwise. Other
