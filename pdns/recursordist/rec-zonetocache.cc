@@ -262,7 +262,8 @@ vState ZoneData::dnssecValidate(pdns::ZoneMD& zonemd, size_t& zonemdCount) const
   resolver.setDNSSECValidationRequested(true);
 
   dsset_t dsset;
-  vState dsState = resolver.getDSRecords(d_zone, dsset, false, 0, "");
+  SyncRes::Context context;
+  vState dsState = resolver.getDSRecords(context, d_zone, dsset, false, "");
   if (dsState != vState::Secure) {
     return dsState;
   }

@@ -42,6 +42,7 @@
 #include "shuffle.hh"
 #include "rec-nsspeeds.hh"
 #include "resolve-context.hh"
+#include "validate.hh"
 
 rec::GlobalCounters g_Counters;
 thread_local rec::TCounters t_Counters(g_Counters);
@@ -477,24 +478,25 @@ SyncRes::SyncRes(const struct timeval& now) :
 
 static void allowAdditionalEntry(std::unordered_set<DNSName>& allowedAdditionals, const DNSRecord& rec);
 
-void SyncRes::resolveAdditionals(const DNSName& qname, QType qtype, AdditionalMode mode, std::vector<DNSRecord>& additionals, unsigned int depth, bool& additionalsNotInCache)
+void SyncRes::resolveAdditionals(Context& context, const DNSName& qname, QType qtype, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache)
 {
   vector<DNSRecord> addRecords;
 
-  Context context;
+  Context newContext;
+  newContext.depth = context.depth;
   switch (mode) {
   case AdditionalMode::ResolveImmediately: {
     set<GetBestNSAnswer> beenthere;
-    int res = doResolve(context, qname, qtype, addRecords, depth, beenthere);
+    int res = doResolve(newContext, qname, qtype, addRecords, beenthere);
     if (res != 0) {
       return;
     }
     // We're conservative here. We do not add Bogus records in any circumstance, we add Indeterminates only if no
     // validation is required.
-    if (vStateIsBogus(context.state)) {
+    if (vStateIsBogus (newContext.state)) {
       return;
     }
-    if (shouldValidate() && context.state != vState::Secure && context.state != vState::Insecure) {
+    if (shouldValidate() && newContext.state != vState::Secure && newContext.state != vState::Insecure) {
       return;
     }
     for (auto& rec : addRecords) {
@@ -508,14 +510,14 @@ void SyncRes::resolveAdditionals(const DNSName& qname, QType qtype, AdditionalMo
   case AdditionalMode::CacheOnlyRequireAuth: {
     // Peek into cache
     MemRecursorCache::Flags flags = mode == AdditionalMode::CacheOnlyRequireAuth ? MemRecursorCache::RequireAuth : MemRecursorCache::None;
-    if (g_recCache->get(d_now.tv_sec, qname, qtype, flags, &addRecords, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &context.state) <= 0) {
+    if (g_recCache->get(d_now.tv_sec, qname, qtype, flags, &addRecords, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &newContext.state) <= 0) {
       return;
     }
     // See the comment for the ResolveImmediately case
-    if (vStateIsBogus(context.state)) {
+    if (vStateIsBogus(newContext.state)) {
       return;
     }
-    if (shouldValidate() && context.state != vState::Secure && context.state != vState::Insecure) {
+    if (shouldValidate() && newContext.state != vState::Secure && newContext.state != vState::Insecure) {
       return;
     }
     for (auto& rec : addRecords) {
@@ -529,15 +531,18 @@ void SyncRes::resolveAdditionals(const DNSName& qname, QType qtype, AdditionalMo
   case AdditionalMode::ResolveDeferred: {
     const bool oldCacheOnly = setCacheOnly(true);
     set<GetBestNSAnswer> beenthere;
-    int res = doResolve(context, qname, qtype, addRecords, depth, beenthere);
+    // TODO: figure out if we need this new context
+    Context newContext2;
+    newContext2.depth = context.depth;
+    int res = doResolve(newContext2, qname, qtype, addRecords, beenthere);
     setCacheOnly(oldCacheOnly);
     if (res == 0 && !addRecords.empty()) {
       // We're conservative here. We do not add Bogus records in any circumstance, we add Indeterminates only if no
       // validation is required.
-      if (vStateIsBogus(context.state)) {
+      if (vStateIsBogus(newContext2.state)) {
         return;
       }
-      if (shouldValidate() && context.state != vState::Secure && context.state != vState::Insecure) {
+      if (shouldValidate() && newContext2.state != vState::Secure && newContext2.state != vState::Insecure) {
         return;
       }
       bool found = false;
@@ -568,7 +573,7 @@ void SyncRes::resolveAdditionals(const DNSName& qname, QType qtype, AdditionalMo
 // This function uses to state sets to avoid infinite recursion and allow depulication
 // depth is the main recursion depth
 // additionaldepth is the depth for addAdditionals itself
-void SyncRes::addAdditionals(QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned int depth, unsigned additionaldepth, bool& additionalsNotInCache)
+void SyncRes::addAdditionals(Context& context, QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned additionaldepth, bool& additionalsNotInCache)
 {
   if (additionaldepth >= 5 || start.empty()) {
     return;
@@ -600,7 +605,9 @@ void SyncRes::addAdditionals(QType qtype, const vector<DNSRecord>& start, vector
       std::vector<DNSRecord> records;
       bool inserted = uniqueCalls.emplace(addname, targettype).second;
       if (inserted) {
-        resolveAdditionals(addname, targettype, mode, records, depth, additionalsNotInCache);
+        Context newContext;
+        newContext.depth = context.depth;
+        resolveAdditionals(newContext, addname, targettype, mode, records, additionalsNotInCache);
       }
       if (!records.empty()) {
         for (auto record = records.begin(); record != records.end();) {
@@ -628,14 +635,14 @@ void SyncRes::addAdditionals(QType qtype, const vector<DNSRecord>& start, vector
           }
           uniqueResults.emplace(record.d_name, record.d_type, covered);
         }
-        addAdditionals(targettype, records, additionals, uniqueCalls, uniqueResults, depth, additionaldepth + 1, additionalsNotInCache);
+        addAdditionals(context, targettype, records, additionals, uniqueCalls, uniqueResults, additionaldepth + 1, additionalsNotInCache);
       }
     }
   }
 }
 
 // The entry point for other code
-bool SyncRes::addAdditionals(QType qtype, vector<DNSRecord>& ret, unsigned int depth)
+bool SyncRes::addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret)
 {
   // The additional records of interest
   std::vector<DNSRecord> additionals;
@@ -648,7 +655,7 @@ bool SyncRes::addAdditionals(QType qtype, vector<DNSRecord>& ret, unsigned int d
   std::set<std::tuple<DNSName, QType, QType>> uniqueResults;
 
   bool additionalsNotInCache = false;
-  addAdditionals(qtype, ret, additionals, uniqueCalls, uniqueResults, depth, 0, additionalsNotInCache);
+  addAdditionals(context, qtype, ret, additionals, uniqueCalls, uniqueResults, 0, additionalsNotInCache);
 
   for (auto& rec : additionals) {
     rec.d_place = DNSResourceRecord::ADDITIONAL;
@@ -707,7 +714,8 @@ int SyncRes::beginResolve(const DNSName& qname, const QType qtype, QClass qclass
 
   set<GetBestNSAnswer> beenthere;
   Context context;
-  int res = doResolve(context, qname, qtype, ret, depth, beenthere);
+  context.depth = depth;
+  int res = doResolve(context, qname, qtype, ret, beenthere);
   d_queryValidationState = context.state;
   d_extendedError = context.extendedError;
 
@@ -746,7 +754,7 @@ int SyncRes::beginResolve(const DNSName& qname, const QType qtype, QClass qclass
   // Avoid calling addAdditionals() if we know we won't find anything
   auto luaLocal = g_luaconfs.getLocal();
   if (res == 0 && qclass == QClass::IN && luaLocal->allowAdditionalQTypes.find(qtype) != luaLocal->allowAdditionalQTypes.end()) {
-    bool additionalsNotInCache = addAdditionals(qtype, ret, depth);
+    bool additionalsNotInCache = addAdditionals(context, qtype, ret);
     if (additionalsNotInCache) {
       d_wasVariable = true;
     }
@@ -1004,7 +1012,7 @@ bool SyncRes::doOOBResolve(const AuthDomain& domain, const DNSName& qname, const
   return true;
 }
 
-bool SyncRes::doOOBResolve(const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, unsigned int /* depth */, const string& prefix, int& res)
+bool SyncRes::doOOBResolve(const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res)
 {
   DNSName authdomain(qname);
   const auto iter = getBestAuthZone(&authdomain);
@@ -1613,9 +1621,9 @@ static string resToString(int res)
   return res >= 0 ? RCode::to_s(res) : std::to_string(res);
 }
 
-int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, unsigned int depth, set<GetBestNSAnswer>& beenthere) // NOLINT(readability-function-cognitive-complexity)
+int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere) // NOLINT(readability-function-cognitive-complexity)
 {
-  auto prefix = getPrefix(depth);
+  auto prefix = getPrefix(context.depth);
   auto luaconfsLocal = g_luaconfs.getLocal();
 
   /* Apply qname (including CNAME chain) filtering policies */
@@ -1624,7 +1632,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
       mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
       bool done = false;
       int rcode = RCode::NoError;
-      handlePolicyHit(prefix, qname, qtype, ret, done, rcode, depth);
+      handlePolicyHit(context, prefix, qname, qtype, ret, done, rcode);
       if (done) {
         return rcode;
       }
@@ -1635,7 +1643,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
 
   // In the auth or recursive forward case, it does not make sense to do qname-minimization
   if (!getQNameMinimization() || isRecursiveForwardOrAuth(qname)) {
-    return doResolveNoQNameMinimization(context, qname, qtype, ret, depth, beenthere);
+    return doResolveNoQNameMinimization(context, qname, qtype, ret, beenthere);
   }
 
   // The qname minimization algorithm is a simplified version of the one in RFC 7816 (bis).
@@ -1672,7 +1680,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
     // might be records as the lookup found a CNAME chain, but the target is missing from the cache.
     // Case 3: an exception is thrown, in that case we're still interested in the (partial) results in retq.
     // This can e.g. happen on a too-long CNAME chain.
-    res = doResolveNoQNameMinimization(context, qname, qtype, retq, depth, beenthere, &fromCache, nullptr);
+    res = doResolveNoQNameMinimization(context, qname, qtype, retq, beenthere, &fromCache, nullptr);
   }
   catch (...) {
     ret.insert(ret.end(), std::make_move_iterator(retq.begin()), std::make_move_iterator(retq.end()));
@@ -1710,7 +1718,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
     for (int tries = 0; tries < 2 && bestns.empty(); ++tries) {
       bool flawedNSSet = false;
       set<GetBestNSAnswer> beenthereIgnored;
-      getBestNSFromCache(nsdomain, qtype, bestns, &flawedNSSet, depth, prefix, beenthereIgnored, forwarded ? std::make_optional(fwdomain) : std::nullopt);
+      getBestNSFromCache(context, nsdomain, qtype, bestns, &flawedNSSet, prefix, beenthereIgnored, forwarded ? std::make_optional(fwdomain) : std::nullopt);
       if (forwarded) {
         break;
       }
@@ -1758,7 +1766,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
       // Step 3 resolve
       if (child == qname) {
         LOG(prefix << qname << ": Step3 Going to do final resolve" << endl);
-        res = doResolveNoQNameMinimization(context, qname, qtype, ret, depth, beenthere);
+        res = doResolveNoQNameMinimization(context, qname, qtype, ret, beenthere);
         LOG(prefix << qname << ": Step3 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1774,7 +1782,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
       }
       if (qmLoopDetected) {
         LOG(prefix << qname << ": Step4 loop detected as visited this child name already, fallback to no QM" << endl);
-        res = doResolveNoQNameMinimization(context, qname, qtype, ret, depth, beenthere);
+        res = doResolveNoQNameMinimization(context, qname, qtype, ret, beenthere);
         LOG(prefix << qname << ": Step4 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1785,7 +1793,7 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
       d_followCNAME = false;
       retq.clear();
       StopAtDelegation stopAtDelegation = Stop;
-      res = doResolveNoQNameMinimization(context, child, QType::A, retq, depth, beenthere, nullptr, &stopAtDelegation);
+      res = doResolveNoQNameMinimization(context, child, QType::A, retq, beenthere, nullptr, &stopAtDelegation);
       d_followCNAME = oldFollowCNAME;
       LOG(prefix << qname << ": Step4 Resolve " << child << "|A result is " << RCode::to_s(res) << "/" << retq.size() << "/" << stopAtDelegation << endl);
       if (stopAtDelegation == Stopped) {
@@ -1800,7 +1808,9 @@ int SyncRes::doResolve(Context& context, const DNSName& qname, const QType qtype
         setQMFallbackMode(true);
 
         auto oldEDE = context.extendedError;
-        res = doResolveNoQNameMinimization(context, qname, qtype, ret, depth + 1, beenthere);
+        context.depth++;
+        res = doResolveNoQNameMinimization(context, qname, qtype, ret, beenthere);
+        context.depth--;
 
         if (res == RCode::NoError) {
           t_Counters.at(rec::Counter::qnameminfallbacksuccess)++;
@@ -1872,18 +1882,18 @@ bool haveFinalAnswer(const DNSName& qname, QType qtype, int res, const vector<DN
  * \param stopAtDelegation if non-nullptr and pointed-to value is Stop requests the callee to stop at a delegation, if so pointed-to value is set to Stopped
  * \return DNS RCODE or -1 (Error)
  */
-int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, unsigned int depth, set<GetBestNSAnswer>& beenthere, bool* fromCache, StopAtDelegation* stopAtDelegation) // NOLINT(readability-function-cognitive-complexity)
+int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache, StopAtDelegation* stopAtDelegation) // NOLINT(readability-function-cognitive-complexity)
 {
   context.extendedError.reset();
-  auto prefix = getPrefix(depth);
+  auto prefix = getPrefix(context.depth);
 
   LOG(prefix << qname << ": Wants " << (d_doDNSSEC ? "" : "NO ") << "DNSSEC processing, " << (d_requireAuthData ? "" : "NO ") << "auth data required by query for " << qtype << endl);
 
-  d_maxdepth = std::max(d_maxdepth, depth);
+  d_maxdepth = std::max(d_maxdepth, context.depth);
   if (s_maxdepth > 0) {
     auto bound = getAdjustedRecursionBound();
     // Use a stricter bound if throttling
-    if (depth > bound || (d_outqueries > 10 && d_throttledqueries > 5 && depth > bound * 2 / 3)) {
+    if (context.depth > bound || (d_outqueries > 10 && d_throttledqueries > 5 && context.depth > bound * 2 / 3)) {
       string msg = "More than " + std::to_string(bound) + " (adjusted max-recursion-depth) levels of recursion needed while resolving " + qname.toLogString();
       LOG(prefix << qname << ": " << msg << endl);
       throw ImmediateServFailException(std::move(msg));
@@ -1910,7 +1920,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
         if (iter->second.isAuth()) {
           LOG(prefix << qname << ": Cache only lookup for '" << qname << "|" << qtype << "', in auth zone" << endl);
           ret.clear();
-          d_wasOutOfBand = doOOBResolve(qname, qtype, ret, depth, prefix, res);
+          d_wasOutOfBand = doOOBResolve(qname, qtype, ret, prefix, res);
           if (fromCache != nullptr) {
             *fromCache = d_wasOutOfBand;
           }
@@ -1937,7 +1947,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
     /* When we are looking for a DS, we want to the non-CNAME cache check first
        because we can actually have a DS (from the parent zone) AND a CNAME (from
        the child zone), and what we really want is the DS */
-    if (qtype != QType::DS && doCNAMECacheCheck(context, qname, qtype, ret, depth, prefix, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    if (qtype != QType::DS && doCNAMECacheCheck(context, qname, qtype, ret, prefix, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -1963,7 +1973,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(prefix, qname, qtype, ret, done, res, depth);
+          handlePolicyHit(context, prefix, qname, qtype, ret, done, res);
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -1977,7 +1987,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
       return res;
     }
 
-    if (doCacheCheck(context, qname, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, qtype, ret, depth, prefix, res)) {
+    if (doCacheCheck(context, qname, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, qtype, ret, prefix, res)) {
       // we done
       d_wasOutOfBand = wasAuthZone;
       if (fromCache != nullptr) {
@@ -1989,7 +1999,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(prefix, qname, qtype, ret, done, res, depth);
+          handlePolicyHit(context, prefix, qname, qtype, ret, done, res);
         }
       }
 
@@ -1997,7 +2007,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
     }
 
     /* if we have not found a cached DS (or denial of), now is the time to look for a CNAME */
-    if (qtype == QType::DS && doCNAMECacheCheck(context, qname, qtype, ret, depth, prefix, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    if (qtype == QType::DS && doCNAMECacheCheck(context, qname, qtype, ret, prefix, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -2017,7 +2027,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(prefix, qname, qtype, ret, done, res, depth);
+          handlePolicyHit(context, prefix, qname, qtype, ret, done, res);
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -2052,10 +2062,10 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
     // the two retries allow getBestNSNamesFromCache&co to reprime the root
     // hints, in case they ever go missing
     for (int tries = 0; tries < 2 && nsset.empty(); ++tries) {
-      subdomain = getBestNSNamesFromCache(subdomain, qtype, nsset, &flawedNSSet, depth, prefix, beenthere); //  pass beenthere to both occasions
+      subdomain = getBestNSNamesFromCache(context, subdomain, qtype, nsset, &flawedNSSet, prefix, beenthere); //  pass beenthere to both occasions
     }
 
-    res = doResolveAt(context, nsset, subdomain, flawedNSSet, qname, qtype, ret, depth, prefix, beenthere, stopAtDelegation, nullptr);
+    res = doResolveAt(context, nsset, subdomain, flawedNSSet, qname, qtype, ret, prefix, beenthere, stopAtDelegation, nullptr);
 
     if (res == -1 && s_save_parent_ns_set) {
       // It did not work out, lets check if we have a saved parent NS set
@@ -2075,7 +2085,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
       }
       if (!fallBack.empty()) {
         LOG(prefix << qname << ": Failure, but we have a saved parent NS set, trying that one" << endl);
-        res = doResolveAt(context, nsset, subdomain, flawedNSSet, qname, qtype, ret, depth, prefix, beenthere, stopAtDelegation, &fallBack);
+        res = doResolveAt(context, nsset, subdomain, flawedNSSet, qname, qtype, ret, prefix, beenthere, stopAtDelegation, &fallBack);
         if (res == 0) {
           // It did work out
           s_savedParentNSSet.lock()->inc(subdomain);
@@ -2088,7 +2098,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, const DNSName& qname
       if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
         mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
         bool done = false;
-        handlePolicyHit(prefix, qname, qtype, ret, done, res, depth);
+        handlePolicyHit(context, prefix, qname, qtype, ret, done, res);
       }
     }
 
@@ -2177,7 +2187,7 @@ static bool collectAddresses(const vector<DNSRecord>& cset, vector<ComboAddress>
 
 /** This function explicitly goes out for A or AAAA addresses
  */
-vector<ComboAddress> SyncRes::getAddrs(const DNSName& qname, unsigned int depth, const string& prefix, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS)
+vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, const string& prefix, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS)
 {
   typedef vector<DNSRecord> res_t;
   typedef vector<ComboAddress> ret_t;
@@ -2212,16 +2222,18 @@ vector<ComboAddress> SyncRes::getAddrs(const DNSName& qname, unsigned int depth,
     if (ret.empty()) {
       // Neither A nor AAAA in the cache...
       Context newContext1;
+      newContext1.depth = context.depth + 1;
       cset.clear();
       // Go out to get A's
-      if (s_doIPv4 && doResolveNoQNameMinimization(newContext1, qname, QType::A, cset, depth + 1, beenthere) == 0) { // this consults cache, OR goes out
+      if (s_doIPv4 && doResolveNoQNameMinimization(newContext1, qname, QType::A, cset, beenthere) == 0) { // this consults cache, OR goes out
         collectAddresses<ARecordContent>(cset, ret);
       }
       if (s_doIPv6) { // s_doIPv6 **IMPLIES** pdns::isQueryLocalAddressFamilyEnabled(AF_INET6) returned true
         if (ret.empty()) {
           // We only go out immediately to find IPv6 records if we did not find any IPv4 ones.
           Context newContext2;
-          if (doResolveNoQNameMinimization(newContext2, qname, QType::AAAA, cset, depth + 1, beenthere) == 0) { // this consults cache, OR goes out
+          newContext2.depth = context.depth + 1;
+          if (doResolveNoQNameMinimization(newContext2, qname, QType::AAAA, cset, beenthere) == 0) { // this consults cache, OR goes out
             if (collectAddresses<AAAARecordContent>(cset, ret)) {
               seenV6 = true;
             }
@@ -2280,7 +2292,7 @@ bool SyncRes::canUseRecords(const std::string& prefix, const DNSName& qname, con
   return true;
 }
 
-void SyncRes::getBestNSFromCache(const DNSName& qname, const QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, unsigned int depth, const string& prefix, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
+void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, const string& prefix, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
 {
   DNSName subdomain(qname);
   bestns.clear();
@@ -2410,7 +2422,7 @@ void SyncRes::getBestNSFromCache(const DNSName& qname, const QType qtype, vector
       if (!d_updatingRootNS) {
         auto log = g_slog->withName("housekeeping");
         uint32_t dummy{};
-        getRootNS(d_now, d_asyncResolve, depth, log, dummy);
+        getRootNS(d_now, d_asyncResolve, context.depth, log, dummy);
       }
     }
   } while (subdomain.chopOff());
@@ -2433,7 +2445,7 @@ SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* qname)
 }
 
 /** doesn't actually do the work, leaves that to getBestNSFromCache */
-DNSName SyncRes::getBestNSNamesFromCache(const DNSName& qname, const QType qtype, NsSet& nsset, bool* flawedNSSet, unsigned int depth, const string& prefix, set<GetBestNSAnswer>& beenthere)
+DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& qname, const QType qtype, NsSet& nsset, bool* flawedNSSet, const string& prefix, set<GetBestNSAnswer>& beenthere)
 {
   DNSName authOrForwDomain(qname);
 
@@ -2459,7 +2471,7 @@ DNSName SyncRes::getBestNSNamesFromCache(const DNSName& qname, const QType qtype
   // a better NS
   vector<DNSRecord> bestns;
   DNSName nsFromCacheDomain(g_rootdnsname);
-  getBestNSFromCache(qname, qtype, bestns, flawedNSSet, depth, prefix, beenthere);
+  getBestNSFromCache(context, qname, qtype, bestns, flawedNSSet, prefix, beenthere);
 
   // Pick up the auth domain
   for (const auto& nsRecord : bestns) {
@@ -2591,7 +2603,7 @@ static void checkIfAnswerContainsRecordsExpandedFromAWildcard(LWResult& lwr, con
   }
 }
 
-bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, unsigned int depth, const string& prefix, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
 {
   vector<DNSRecord> cset;
   MemRecursorCache::SigRecs signatures = MemRecursorCache::s_emptySigRecs;
@@ -2667,10 +2679,10 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
         /* This means we couldn't figure out the state when this entry was cached */
         /* if we were looking for a DS, found none then arrived here and found a CNAME, we _know_ there is no cut, so we need to look for the status of the parent zone*/
         bool isDSQuery = qtype == QType::DS;
-        vState recordState = getValidationStatus(foundName, !signatures->empty(), isDSQuery, depth, prefix);
+        vState recordState = getValidationStatus(context, foundName, !signatures->empty(), isDSQuery, prefix);
         if (recordState == vState::Secure) {
           LOG(prefix << qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, validating.." << endl);
-          context.state = SyncRes::validateRecordsWithSigs(depth, prefix, qname, qtype, foundName, foundQT, cset, *signatures);
+          context.state = SyncRes::validateRecordsWithSigs(context, prefix, qname, qtype, foundName, foundQT, cset, *signatures);
           if (context.state != vState::Indeterminate) {
             LOG(prefix << qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, new validation result is " << context.state << endl);
             if (vStateIsBogus(context.state)) {
@@ -2723,7 +2735,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
       }
 
       if (needWildcardProof) {
-        auto recordState = checkWildcardProof(context, foundName, foundQT, ret, wasAuth, depth, prefix, *labelsCount);
+        auto recordState = checkWildcardProof(context, foundName, foundQT, ret, wasAuth, prefix, *labelsCount);
         if (recordState != context.state) {
           updateValidationStatusInCache(foundName, foundQT, wasAuth, recordState);
           context.state = recordState;
@@ -2812,9 +2824,10 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
 
       set<GetBestNSAnswer> beenthere;
       Context cnameContext;
+      cnameContext.depth = context.depth + 1;
       // Be aware that going out on the network might be disabled (cache-only), for example because we are in QM Step0,
       // so you can't trust that a real lookup will have been made.
-      res = doResolve(cnameContext, newTarget, qtype, ret, depth + 1, beenthere);
+      res = doResolve(cnameContext, newTarget, qtype, ret, beenthere);
       LOG(prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
       pdns::dedupRecords(ret); // multiple NSECS could have been added, #14120
       updateValidationState(qname, context.state, cnameContext.state, prefix);
@@ -2874,7 +2887,7 @@ static void addTTLModifiedRecords(vector<DNSRecord>& records, const uint32_t ttl
   }
 }
 
-void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, const QType qtype, const int res, unsigned int depth, const string& prefix)
+void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, const QType qtype, const int res, const string& prefix)
 {
   tcache_t tcache;
   reapRecordsFromNegCacheEntryForValidation(tcache, negEntry.authoritySOA.records);
@@ -2889,13 +2902,13 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     }
 
     const DNSName& owner = entry.first.name;
-    vState recordState = getValidationStatus(owner, !entry.second.signatures.empty(), QType(entry.first.type) == QType::DS, depth, prefix);
+    vState recordState = getValidationStatus(context, owner, !entry.second.signatures.empty(), QType(entry.first.type) == QType::DS, prefix);
     if (context.state == vState::Indeterminate) {
       context.state = recordState;
     }
 
     if (recordState == vState::Secure) {
-      recordState = SyncRes::validateRecordsWithSigs(depth, prefix, qname, qtype, owner, QType(entry.first.type), entry.second.records, entry.second.signatures);
+      recordState = SyncRes::validateRecordsWithSigs(context, prefix, qname, qtype, owner, QType(entry.first.type), entry.second.records, entry.second.signatures);
     }
 
     if (recordState != vState::Indeterminate && recordState != context.state) {
@@ -2910,7 +2923,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     vState neValidationState = negEntry.d_validationState;
     dState expectedState = res == RCode::NXDomain ? dState::NXDOMAIN : dState::NXQTYPE;
     dState denialState = getDenialValidationState(negEntry, expectedState, false, prefix);
-    updateDenialValidationState(context, qname, neValidationState, negEntry.d_name, denialState, expectedState, qtype == QType::DS, depth, prefix);
+    updateDenialValidationState(context, qname, neValidationState, negEntry.d_name, denialState, expectedState, qtype == QType::DS, prefix);
   }
   if (context.state != vState::Indeterminate) {
     /* validation succeeded, let's update the cache entry so we don't have to validate again */
@@ -2922,7 +2935,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
   }
 }
 
-bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, unsigned int depth, const string& prefix, int& res) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res) // NOLINT(readability-function-cognitive-complexity)
 {
   bool giveNegative = false;
 
@@ -3008,7 +3021,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
 
     if (!wasAuthZone && shouldValidate() && context.state == vState::Indeterminate) {
       LOG(prefix << qname << ": Got vState::Indeterminate state for records retrieved from the negative cache, validating.." << endl);
-      computeNegCacheValidationStatus(context, negEntry, qname, qtype, res, depth, prefix);
+      computeNegCacheValidationStatus(context, negEntry, qname, qtype, res, prefix);
 
       if (context.state != cachedState && vStateIsBogus(context.state)) {
         sttl = std::min(sttl, s_maxbogusttl);
@@ -3060,12 +3073,12 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
     if (!wasAuthZone && shouldValidate() && (wasCachedAuth || wasForwardRecurse) && cachedState == vState::Indeterminate && d_requireAuthData) {
 
       /* This means we couldn't figure out the state when this entry was cached */
-      auto recordState = getValidationStatus(qname, !signatures->empty(), qtype == QType::DS, depth, prefix);
+      auto recordState = getValidationStatus(context, qname, !signatures->empty(), qtype == QType::DS, prefix);
 
       if (recordState == vState::Secure) {
         LOG(prefix << qname << ": Got vState::Indeterminate state from the cache, validating.." << endl);
         if (qtype == QType::DNSKEY && qname == getSigner(*signatures)) {
-          cachedState = validateDNSKeys(qname, cset, *signatures, depth, prefix);
+          cachedState = validateDNSKeys(context, qname, cset, *signatures, prefix);
         }
         else {
           if (qtype == QType::ANY) {
@@ -3076,16 +3089,16 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
             for (const auto& type : types) {
               vState cachedRecordState{};
               if (type.first == QType::DNSKEY && qname == getSigner(type.second.signatures)) {
-                cachedRecordState = validateDNSKeys(qname, type.second.records, type.second.signatures, depth, prefix);
+                cachedRecordState = validateDNSKeys(context, qname, type.second.records, type.second.signatures, prefix);
               }
               else {
-                cachedRecordState = SyncRes::validateRecordsWithSigs(depth, prefix, qname, qtype, qname, type.first, type.second.records, type.second.signatures);
+                cachedRecordState = SyncRes::validateRecordsWithSigs(context, prefix, qname, qtype, qname, type.first, type.second.records, type.second.signatures);
               }
               updateDNSSECValidationState(cachedState, cachedRecordState);
             }
           }
           else {
-            cachedState = SyncRes::validateRecordsWithSigs(depth, prefix, qname, qtype, qname, qtype, cset, *signatures);
+            cachedState = SyncRes::validateRecordsWithSigs(context, prefix, qname, qtype, qname, qtype, cset, *signatures);
           }
           needWildcardProof = cachedEntryContainsRecordsExpandedFromAWildcard(qname, *signatures, labelsCount);
         }
@@ -3153,7 +3166,8 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
         // TODO: figure out if we *really* need a new Context
         Context newContext;
         newContext.state = cachedState;
-        auto recordState = checkWildcardProof(newContext, qname, qtype, ret, wasCachedAuth, depth, prefix, *labelsCount);
+        newContext.depth = context.depth;
+        auto recordState = checkWildcardProof(newContext, qname, qtype, ret, wasCachedAuth, prefix, *labelsCount);
         cachedState = newContext.state;
         if (recordState != cachedState) {
           updateValidationStatusInCache(qname, qtype, wasCachedAuth, recordState);
@@ -3403,7 +3417,7 @@ static void removeConflictingRecord(std::vector<DNSRecord>& records, const DNSNa
   }
 }
 
-void SyncRes::handlePolicyHit(const std::string& prefix, const DNSName& qname, const QType qtype, std::vector<DNSRecord>& ret, bool& done, int& rcode, unsigned int depth)
+void SyncRes::handlePolicyHit(Context& context, const std::string& prefix, const DNSName& qname, const QType qtype, std::vector<DNSRecord>& ret, bool& done, int& rcode)
 {
   if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, qname, qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
     /* reset to no match */
@@ -3471,8 +3485,10 @@ void SyncRes::handlePolicyHit(const std::string& prefix, const DNSName& qname, c
 
       if (dnsRecord.d_name == qname && dnsRecord.d_type == QType::CNAME && qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
-          Context context;
-          handleNewTarget(context, prefix, qname, content->getTarget(), qtype.getCode(), ret, rcode, depth, {});
+          // TODO: figure out if we indeed require a new context
+          Context newContext;
+          newContext.depth = context.depth;
+          handleNewTarget(newContext, prefix, qname, content->getTarget(), qtype.getCode(), ret, rcode, {});
         }
       }
     }
@@ -3554,7 +3570,7 @@ static bool shouldNotThrottle(const DNSName* name, const ComboAddress* address)
   return false;
 }
 
-vector<ComboAddress> SyncRes::retrieveAddressesForNS(const std::string& prefix, const DNSName& qname, std::vector<std::pair<DNSName, float>>::const_iterator& tns, const unsigned int depth, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
+vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, const std::string& prefix, const DNSName& qname, std::vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
 {
   vector<ComboAddress> result;
 
@@ -3571,7 +3587,7 @@ vector<ComboAddress> SyncRes::retrieveAddressesForNS(const std::string& prefix, 
     LOG(prefix << qname << ": Trying to resolve NS '" << tns->first << "' (" << 1 + tns - rnameservers.begin() << "/" << (unsigned int)rnameservers.size() << ")" << endl);
     const unsigned int oldOutQueries = d_outqueries;
     try {
-      result = getAddrs(tns->first, depth, prefix, beenthere, cacheOnly, nretrieveAddressesForNS);
+      result = getAddrs(context, tns->first, prefix, beenthere, cacheOnly, nretrieveAddressesForNS);
     }
     // Other exceptions should likely not throttle...
     catch (const ImmediateServFailException& ex) {
@@ -3777,7 +3793,7 @@ void SyncRes::initZoneCutsFromTA(const DNSName& from, const string& prefix)
   } while (zone.chopOff());
 }
 
-vState SyncRes::getDSRecords(const DNSName& zone, dsset_t& dsSet, bool onlyTA, unsigned int depth, const string& prefix, bool bogusOnNXD, bool* foundCut)
+vState SyncRes::getDSRecords(Context& context, const DNSName& zone, dsset_t& dsSet, bool onlyTA, const string& prefix, bool bogusOnNXD, bool* foundCut)
 {
   vState result = getTA(zone, dsSet, prefix);
 
@@ -3805,12 +3821,15 @@ vState SyncRes::getDSRecords(const DNSName& zone, dsset_t& dsSet, bool onlyTA, u
   std::set<GetBestNSAnswer> beenthere;
   std::vector<DNSRecord> dsrecords;
 
-  Context context;
+  // TODO: figure out if we need this new Context
+  Context dsContext;
+  dsContext.depth = context.depth + 1;
 
   const bool oldCacheOnly = setCacheOnly(false);
   const bool oldQM = setQNameMinimization(!getQMFallbackMode());
   const bool oldRPZ = setWantsRPZ(false);
-  int rcode = doResolve(context, zone, QType::DS, dsrecords, depth + 1, beenthere);
+  int rcode = doResolve(dsContext, zone, QType::DS, dsrecords, beenthere);
+  // updateDNSSECValidationState(context.state, dsContext.state);
   setCacheOnly(oldCacheOnly);
   setQNameMinimization(oldQM);
   setWantsRPZ(oldRPZ);
@@ -3871,10 +3890,10 @@ vState SyncRes::getDSRecords(const DNSName& zone, dsset_t& dsSet, bool onlyTA, u
         if (foundCut != nullptr) {
           *foundCut = false;
         }
-        return context.state;
+        return dsContext.state;
       }
 
-      d_cutStates[zone] = context.state == vState::Secure ? vState::Insecure : context.state;
+      d_cutStates[zone] = dsContext.state == vState::Secure ? vState::Insecure : dsContext.state;
       /* delegation with no DS, might be Secure -> Insecure */
       if (foundCut != nullptr) {
         *foundCut = true;
@@ -3884,19 +3903,19 @@ vState SyncRes::getDSRecords(const DNSName& zone, dsset_t& dsSet, bool onlyTA, u
          - a signed zone (Secure) to an unsigned one (Insecure)
          - an unsigned zone to another unsigned one (Insecure stays Insecure, Bogus stays Bogus)
       */
-      return context.state == vState::Secure ? vState::Insecure : context.state;
+      return dsContext.state == vState::Secure ? vState::Insecure : dsContext.state;
     }
     /* we have a DS */
-    d_cutStates[zone] = context.state;
+    d_cutStates[zone] = dsContext.state;
     if (foundCut != nullptr) {
       *foundCut = true;
     }
   }
 
-  return context.state;
+  return dsContext.state;
 }
 
-vState SyncRes::getValidationStatus(const DNSName& name, bool wouldBeValid, bool typeIsDS, unsigned int depth, const string& prefix)
+vState SyncRes::getValidationStatus(Context& context, const DNSName& name, bool wouldBeValid, bool typeIsDS, const string& prefix)
 {
   vState result = vState::Indeterminate;
 
@@ -3949,7 +3968,7 @@ vState SyncRes::getValidationStatus(const DNSName& name, bool wouldBeValid, bool
 
       bool foundCut = false;
       dsset_t results;
-      vState dsState = getDSRecords(dsName, results, false, depth, prefix, false, &foundCut);
+      vState dsState = getDSRecords(context, dsName, results, false, prefix, false, &foundCut);
 
       if (foundCut) {
         LOG(prefix << name << ": - Found cut at " << dsName << endl);
@@ -3986,7 +4005,7 @@ vState SyncRes::getValidationStatus(const DNSName& name, bool wouldBeValid, bool
   return result;
 }
 
-vState SyncRes::validateDNSKeys(const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures, unsigned int depth, const string& prefix)
+vState SyncRes::validateDNSKeys(Context& context, const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures, const string& prefix)
 {
   dsset_t dsSet;
   if (signatures.empty()) {
@@ -3997,7 +4016,7 @@ vState SyncRes::validateDNSKeys(const DNSName& zone, const std::vector<DNSRecord
   DNSName signer = getSigner(signatures);
 
   if (!signer.empty() && zone.isPartOf(signer)) {
-    vState state = getDSRecords(signer, dsSet, false, depth, prefix);
+    vState state = getDSRecords(context, signer, dsSet, false, prefix);
 
     if (state != vState::Secure) {
       return state;
@@ -4006,7 +4025,7 @@ vState SyncRes::validateDNSKeys(const DNSName& zone, const std::vector<DNSRecord
   else {
     LOG(prefix << zone << ": We have " << std::to_string(dnskeys.size()) << " DNSKEYs but the zone (" << zone << ") is not part of the signer (" << signer << "), check that we did not miss a zone cut" << endl);
     /* try again to get the missed cuts, harder this time */
-    auto zState = getValidationStatus(zone, false, false, depth, prefix);
+    auto zState = getValidationStatus(context, zone, false, false, prefix);
     if (zState == vState::Secure) {
       /* too bad */
       LOG(prefix << zone << ": After checking the zone cuts again, we still have " << std::to_string(dnskeys.size()) << " DNSKEYs and the zone (" << zone << ") is still not part of the signer (" << signer << "), going Bogus!" << endl);
@@ -4045,7 +4064,7 @@ vState SyncRes::validateDNSKeys(const DNSName& zone, const std::vector<DNSRecord
   if (validatedKeys.size() != tentativeKeys.size()) {
     LOG(prefix << zone << ": Let's check whether we missed a zone cut before returning a Bogus state from " << static_cast<const char*>(__func__) << "(" << zone << ")" << endl);
     /* try again to get the missed cuts, harder this time */
-    auto zState = getValidationStatus(zone, false, false, depth, prefix);
+    auto zState = getValidationStatus(context, zone, false, false, prefix);
     if (zState == vState::Secure) {
       /* too bad */
       LOG(prefix << zone << ": After checking the zone cuts we are still in a Secure zone, returning Bogus state from " << static_cast<const char*>(__func__) << "(" << zone << ")" << endl);
@@ -4057,17 +4076,19 @@ vState SyncRes::validateDNSKeys(const DNSName& zone, const std::vector<DNSRecord
   return state;
 }
 
-vState SyncRes::getDNSKeys(const DNSName& signer, skeyset_t& keys, bool& servFailOccurred, unsigned int depth, const string& prefix)
+vState SyncRes::getDNSKeys(Context& context, const DNSName& signer, skeyset_t& keys, bool& servFailOccurred, const string& prefix)
 {
   std::vector<DNSRecord> records;
   std::set<GetBestNSAnswer> beenthere;
   LOG(prefix << signer << ": Retrieving DNSKEYs" << endl);
 
-  Context context;
+  Context newContext;
+  newContext.depth = context.depth + 1;
 
   const bool oldCacheOnly = setCacheOnly(false);
   const bool oldRPZ = setWantsRPZ(false);
-  int rcode = doResolve(context, signer, QType::DNSKEY, records, depth + 1, beenthere);
+  int rcode = doResolve(newContext, signer, QType::DNSKEY, records, beenthere);
+  // updateDNSSECValidationState(context.state, newContext.state);
   setCacheOnly(oldCacheOnly);
   setWantsRPZ(oldRPZ);
 
@@ -4077,7 +4098,7 @@ vState SyncRes::getDNSKeys(const DNSName& signer, skeyset_t& keys, bool& servFai
   }
 
   if (rcode == RCode::NoError) {
-    if (context.state == vState::Secure) {
+    if (newContext.state == vState::Secure) {
       for (const auto& key : records) {
         if (key.d_type == QType::DNSKEY) {
           auto content = getRR<DNSKEYRecordContent>(key);
@@ -4087,19 +4108,19 @@ vState SyncRes::getDNSKeys(const DNSName& signer, skeyset_t& keys, bool& servFai
         }
       }
     }
-    LOG(prefix << signer << ": Retrieved " << keys.size() << " DNSKeys, state is " << context.state << endl);
-    return context.state;
+    LOG(prefix << signer << ": Retrieved " << keys.size() << " DNSKeys, state is " << newContext.state << endl);
+    return newContext.state;
   }
 
   if (context.state == vState::Insecure) {
-    return context.state;
+    return newContext.state;
   }
 
   LOG(prefix << signer << ": Returning Bogus state from " << static_cast<const char*>(__func__) << "(" << signer << ")" << endl);
   return vState::BogusUnableToGetDNSKEYs;
 }
 
-vState SyncRes::validateRecordsWithSigs(unsigned int depth, const string& prefix, const DNSName& qname, const QType qtype, const DNSName& name, const QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures)
+vState SyncRes::validateRecordsWithSigs(Context& context, const string& prefix, const DNSName& qname, const QType qtype, const DNSName& name, const QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures)
 {
   skeyset_t keys;
   if (signatures.empty()) {
@@ -4145,7 +4166,7 @@ vState SyncRes::validateRecordsWithSigs(unsigned int depth, const string& prefix
              In that case let's see if the DS does exist, and if it does let's go Bogus
           */
           dsset_t results;
-          vState dsState = getDSRecords(signer, results, false, depth, prefix, true);
+          vState dsState = getDSRecords(context, signer, results, false, prefix, true);
           if (vStateIsBogus(dsState) || dsState == vState::Insecure) {
             state = dsState;
             if (vStateIsBogus(dsState)) {
@@ -4169,7 +4190,7 @@ vState SyncRes::validateRecordsWithSigs(unsigned int depth, const string& prefix
     }
     bool servFailOccurred = false;
     if (state == vState::Secure) {
-      state = getDNSKeys(signer, keys, servFailOccurred, depth, prefix);
+      state = getDNSKeys(context, signer, keys, servFailOccurred, prefix);
     }
 
     if (state != vState::Secure) {
@@ -4178,7 +4199,7 @@ vState SyncRes::validateRecordsWithSigs(unsigned int depth, const string& prefix
       }
       /* try again to get the missed cuts, harder this time */
       LOG(prefix << signer << ": Checking whether we missed a zone cut for " << signer << " before returning a Bogus state for " << name << "|" << type.toString() << endl);
-      auto zState = getValidationStatus(signer, false, dsFailed, depth, prefix);
+      auto zState = getValidationStatus(context, signer, false, dsFailed, prefix);
       if (zState == vState::Secure) {
         if (state == vState::BogusUnableToGetDNSKEYs && servFailOccurred) {
           throw ImmediateServFailException("Server Failure while retrieving DNSKEY records for " + signer.toLogString());
@@ -4221,7 +4242,7 @@ vState SyncRes::validateRecordsWithSigs(unsigned int depth, const string& prefix
   }
 
   /* try again to get the missed cuts, harder this time */
-  auto zState = getValidationStatus(name, false, type == QType::DS || skipThisLevelWhenLookingForMissedCuts, depth, prefix);
+  auto zState = getValidationStatus(context, name, false, type == QType::DS || skipThisLevelWhenLookingForMissedCuts, prefix);
   LOG(prefix << name << ": Checking whether we missed a zone cut before returning a Bogus state" << endl);
   if (zState == vState::Secure) {
     /* too bad */
@@ -4396,7 +4417,7 @@ static void determineAnswerType(LWResult& lwr, bool haveAnswers)
   }
 }
 
-SyncRes::tcache_t SyncRes::validateSignatures(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse, unsigned int depth)
+SyncRes::tcache_t SyncRes::validateSignatures(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse)
 {
   SyncRes::tcache_t tcache;
   MemRecursorCache::AuthRecsVec authorityRecs;
@@ -4516,17 +4537,17 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, const std::strin
     vState recordState = vState::Indeterminate;
 
     if (expectSignature && shouldValidate()) {
-      vState initialState = getValidationStatus(tCacheEntry.first.name, !tCacheEntry.second.signatures.empty(), tCacheEntry.first.type == QType::DS, depth, prefix);
+      vState initialState = getValidationStatus(context, tCacheEntry.first.name, !tCacheEntry.second.signatures.empty(), tCacheEntry.first.type == QType::DS, prefix);
       LOG(prefix << qname << ": Got initial zone status " << initialState << " for record " << tCacheEntry.first.name << "|" << DNSRecordContent::NumberToType(tCacheEntry.first.type) << endl);
 
       if (initialState == vState::Secure) {
         if (tCacheEntry.first.type == QType::DNSKEY && tCacheEntry.first.place == DNSResourceRecord::ANSWER && tCacheEntry.first.name == getSigner(tCacheEntry.second.signatures)) {
           LOG(prefix << qname << ": Validating DNSKEY for " << tCacheEntry.first.name << endl);
-          recordState = validateDNSKeys(tCacheEntry.first.name, tCacheEntry.second.records, tCacheEntry.second.signatures, depth, prefix);
+          recordState = validateDNSKeys(context, tCacheEntry.first.name, tCacheEntry.second.records, tCacheEntry.second.signatures, prefix);
         }
         else {
           LOG(prefix << qname << ": Validating non-additional " << QType(tCacheEntry.first.type).toString() << " record for " << tCacheEntry.first.name << endl);
-          recordState = validateRecordsWithSigs(depth, prefix, qname, qtype, tCacheEntry.first.name, QType(tCacheEntry.first.type), tCacheEntry.second.records, tCacheEntry.second.signatures);
+          recordState = validateRecordsWithSigs(context, prefix, qname, qtype, tCacheEntry.first.name, QType(tCacheEntry.first.type), tCacheEntry.second.records, tCacheEntry.second.signatures);
         }
       }
       else {
@@ -4802,7 +4823,7 @@ void SyncRes::sanitizeRecordsPass2(const std::string& prefix, LWResult& lwr, con
 #endif
 }
 
-void SyncRes::rememberParentSetIfNeeded(const DNSName& domain, const vector<DNSRecord>& newRecords, unsigned int depth, const string& prefix)
+void SyncRes::rememberParentSetIfNeeded(Context& context, const DNSName& domain, const vector<DNSRecord>& newRecords, const string& prefix)
 {
   vector<DNSRecord> existing;
   bool wasAuth = false;
@@ -4847,7 +4868,7 @@ void SyncRes::rememberParentSetIfNeeded(const DNSName& domain, const vector<DNSR
         const DNSName& name = content->getNS();
         set<GetBestNSAnswer> beenthereIgnored;
         unsigned int nretrieveAddressesForNSIgnored{};
-        auto addresses = getAddrs(name, depth, prefix, beenthereIgnored, true, nretrieveAddressesForNSIgnored);
+        auto addresses = getAddrs(context, name, prefix, beenthereIgnored, true, nretrieveAddressesForNSIgnored);
         entries.emplace(name, addresses);
       }
       else {
@@ -4858,7 +4879,7 @@ void SyncRes::rememberParentSetIfNeeded(const DNSName& domain, const vector<DNSR
   }
 }
 
-RCode::rcodes_ SyncRes::updateCacheFromRecords(unsigned int depth, const string& prefix, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool rdQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state) // NOLINT(readability-function-cognitive-complexity)
+RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, const string& prefix, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool rdQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state) // NOLINT(readability-function-cognitive-complexity)
 {
   bool wasForwardRecurse = wasForwarded && rdQuery;
 
@@ -5099,7 +5120,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(unsigned int depth, const string&
       if (doCache) {
         // Check if we are going to replace a non-auth (parent) NS recordset
         if (tCacheEntry->second.isAuth && tCacheEntry->first.type == QType::NS && s_save_parent_ns_set) {
-          rememberParentSetIfNeeded(tCacheEntry->first.name, tCacheEntry->second.records, depth, prefix);
+          rememberParentSetIfNeeded(context, tCacheEntry->first.name, tCacheEntry->second.records, prefix);
         }
         bool thisRRNeedsWildcardProof = lwr.d_synthesizedFromWildcard.find(tCacheEntry->first.name) != lwr.d_synthesizedFromWildcard.end();
         g_recCache->replace(d_now.tv_sec, tCacheEntry->first.name, tCacheEntry->first.type, tCacheEntry->second.records, tCacheEntry->second.signatures, thisRRNeedsWildcardProof ? authorityRecs : *MemRecursorCache::s_emptyAuthRecs, tCacheEntry->first.type == QType::DS ? true : tCacheEntry->second.isAuth, auth, tCacheEntry->first.place == DNSResourceRecord::ANSWER ? ednsmask : std::nullopt, d_routingTag, recordState, MemRecursorCache::Extra{remoteIP, overTCP}, d_refresh, tCacheEntry->second.d_ttl_time);
@@ -5191,7 +5212,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(unsigned int depth, const string&
   return RCode::NoError;
 }
 
-void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, const dState denialState, const dState expectedState, bool isDS, unsigned int depth, const string& prefix)
+void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, const dState denialState, const dState expectedState, bool isDS, const string& prefix)
 {
   if (denialState == expectedState) {
     neValidationState = vState::Secure;
@@ -5222,7 +5243,7 @@ void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname
     else {
       LOG(prefix << qname << ": Invalid denial found for " << neName << ", res=" << denialState << ", expectedState=" << expectedState << ", checking whether we have missed a zone cut before returning a Bogus state" << endl);
       /* try again to get the missed cuts, harder this time */
-      auto zState = getValidationStatus(neName, false, isDS, depth, prefix);
+      auto zState = getValidationStatus(context, neName, false, isDS, prefix);
       if (zState != vState::Secure) {
         neValidationState = zState;
       }
@@ -5241,7 +5262,7 @@ dState SyncRes::getDenialValidationState(const NegCache::NegCacheEntry& negEntry
   return getDenial(csp, negEntry.d_name, negEntry.d_qtype.getCode(), referralToUnsigned, expectedState == dState::NXQTYPE, d_validationContext, LogObject(prefix));
 }
 
-vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int depth, const std::string& prefix, unsigned int wildcardLabelsCount)
+vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, const std::string& prefix, unsigned int wildcardLabelsCount)
 {
   if (vStateIsBogus(context.state)) {
     return context.state;
@@ -5254,7 +5275,7 @@ vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const 
   uint32_t lowestTTL = std::numeric_limits<uint32_t>::max();
   harvestNXRecords(records, negEntry, d_now.tv_sec, &lowestTTL);
 
-  auto recordState = getValidationStatus(name, !(negEntry.authoritySOA.signatures.empty() && negEntry.DNSSECRecords.signatures.empty()), false, depth, prefix);
+  auto recordState = getValidationStatus(context, name, !(negEntry.authoritySOA.signatures.empty() && negEntry.DNSSECRecords.signatures.empty()), false, prefix);
   if (recordState != vState::Secure) {
     return recordState;
   }
@@ -5288,7 +5309,7 @@ vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const 
   return tmpState;
 }
 
-bool SyncRes::processRecords(Context& context, const std::string& prefix, const DNSName& qname, const QType qtype, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode, unsigned int depth) // // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::processRecords(Context& context, const std::string& prefix, const DNSName& qname, const QType qtype, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode) // // NOLINT(readability-function-cognitive-complexity)
 {
   bool done = false;
   DNSName dnameTarget;
@@ -5448,7 +5469,7 @@ bool SyncRes::processRecords(Context& context, const std::string& prefix, const 
   if (referralOnDS && !negindic) {
     LOG(prefix << qname << ": Got a referral to the child zone for a DS query without a negative indication (missing SOA in authority), treating that as a NODATA" << endl);
     if (!vStateIsBogus(context.state)) {
-      auto recordState = getValidationStatus(qname, false, true, depth, prefix);
+      auto recordState = getValidationStatus(context, qname, false, true, prefix);
       if (recordState == vState::Secure) {
         /* we are in a secure zone, got a referral to the child zone on a DS query, no denial, that's wrong */
         LOG(prefix << qname << ": NODATA without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
@@ -5840,7 +5861,7 @@ bool SyncRes::doResolveAtThisIP(const std::string& prefix, const DNSName& qname,
   return true;
 }
 
-void SyncRes::handleNewTarget(Context& context, const std::string& prefix, const DNSName& qname, const DNSName& newtarget, const QType qtype, std::vector<DNSRecord>& ret, int& rcode, unsigned int depth, const std::vector<DNSRecord>& recordsFromAnswer)
+void SyncRes::handleNewTarget(Context& context, const std::string& prefix, const DNSName& qname, const DNSName& newtarget, const QType qtype, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer)
 {
   if (newtarget == qname) {
     LOG(prefix << qname << ": Status=got a CNAME referral to self, returning SERVFAIL" << endl);
@@ -5888,7 +5909,8 @@ void SyncRes::handleNewTarget(Context& context, const std::string& prefix, const
 
   set<GetBestNSAnswer> beenthere;
   Context cnameContext;
-  rcode = doResolve(cnameContext, newtarget, qtype, ret, depth + 1, beenthere);
+  cnameContext.depth = context.depth + 1;
+  rcode = doResolve(cnameContext, newtarget, qtype, ret, beenthere);
   LOG(prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
   updateValidationState(qname, context.state, cnameContext.state, prefix);
 }
@@ -5926,7 +5948,7 @@ static void normalizeTTLs(const LWResult::AnswerType answerType, std::vector<DNS
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache)
+void SyncRes::checkDenialOfExistence(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache)
 {
   if (!vStateIsBogus(context.state) && !lwr.d_synthesizedFromWildcard.empty()) {
     // check denial of existence if the answer has been generated from a wildcard,
@@ -5947,7 +5969,7 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
         if (wildcardIt->second.shouldDenialOfExistenceBeValidated()) {
           // the second parameter, qtype, can go once the validation will be done before updating the cache
           auto& recordState = tcache.at(CacheKey{rec.d_name, rec.d_type, rec.d_place}).validationState;
-          recordState = checkWildcardProof(context, wildcardIt->first, rec.d_type, lwr.d_records, lwr.d_aabit, depth, prefix, wildcardIt->second.d_labelsCount);
+          recordState = checkWildcardProof(context, wildcardIt->first, rec.d_type, lwr.d_records, lwr.d_aabit, prefix, wildcardIt->second.d_labelsCount);
         }
       }
     }
@@ -5964,7 +5986,7 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
       uint32_t lowestTTL = std::numeric_limits<uint32_t>::max();
       harvestNXRecords(lwr.d_records, negEntry, d_now.tv_sec, &lowestTTL);
 
-      auto recordState = getValidationStatus(*lwr.d_newAuth, !(negEntry.authoritySOA.signatures.empty() && negEntry.DNSSECRecords.signatures.empty()), true, depth, prefix);
+      auto recordState = getValidationStatus(context, *lwr.d_newAuth, !(negEntry.authoritySOA.signatures.empty() && negEntry.DNSSECRecords.signatures.empty()), true, prefix);
 
       if (recordState == vState::Secure) {
         negEntry.d_auth = auth;
@@ -5991,7 +6013,7 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
   }
 
   if (!lwr.d_seenSOA && !vStateIsBogus(context.state)) {
-    auto tempState = getValidationStatus(qname, false, qtype == QType::DS, depth, prefix);
+    auto tempState = getValidationStatus(context, qname, false, qtype == QType::DS, prefix);
     if (tempState == vState::Secure) {
       LOG(prefix << qname << ": NXDOMAIN without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
       updateValidationState(qname, context.state, vState::BogusMissingNegativeIndication, prefix);
@@ -6036,10 +6058,10 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
     else {
       /* here we need to get the validation status of the zone telling us that the domain does not
          exist, ie the owner of the SOA */
-      auto recordState = getValidationStatus(rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS, depth, prefix);
+      auto recordState = getValidationStatus(context, rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS, prefix);
       if (recordState == vState::Secure) {
         dState denialState = getDenialValidationState(negEntry, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, false, prefix);
-        updateDenialValidationState(context, qname, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, depth, prefix);
+        updateDenialValidationState(context, qname, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, prefix);
       }
       else {
         negEntry.d_validationState = recordState;
@@ -6071,18 +6093,18 @@ void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const
   // uh, oh
 }
 
-bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& prefix, LWResult& lwr, const DNSName& qname, const QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
+bool SyncRes::processAnswer(Context& context, const string& prefix, LWResult& lwr, const DNSName& qname, const QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
 {
   fixupAnswer(prefix, lwr, qname, qtype, auth, wasForwarded, sendRDQuery);
   sanitizeRecords(prefix, lwr, qname, qtype, auth, wasForwarded, sendRDQuery);
 
   normalizeTTLs(lwr.d_answerType, lwr.d_records, d_updatingRootNS, ednsmask.has_value(), s_maxcachettl, s_minimumTTL, s_minimumECSTTL, s_maxnegttl);
 
-  auto tcache = validateSignatures(context, prefix, lwr, qname, qtype, auth, wasForwarded && sendRDQuery, depth);
+  auto tcache = validateSignatures(context, prefix, lwr, qname, qtype, auth, wasForwarded && sendRDQuery);
   // will also update the negative cache
-  checkDenialOfExistence(context, depth, prefix, lwr, qname, qtype, auth, tcache);
+  checkDenialOfExistence(context, prefix, lwr, qname, qtype, auth, tcache);
 
-  *rcode = updateCacheFromRecords(depth, prefix, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
+  *rcode = updateCacheFromRecords(context, prefix, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
   if (*rcode != RCode::NoError) {
     return true;
   }
@@ -6095,7 +6117,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
   DNSName newauth;
   DNSName newtarget;
 
-  bool done = processRecords(context, prefix, qname, qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode, depth);
+  bool done = processRecords(context, prefix, qname, qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode);
 
   // If we both have a CNAME and an answer, let the CNAME take precedence. This *should* not happen
   // (because CNAMEs cannot co-exist with other records), but reality says otherwise. Other
@@ -6109,7 +6131,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(context, prefix, qname, newtarget, qtype.getCode(), ret, *rcode, depth, lwr.d_records);
+    handleNewTarget(context, prefix, qname, newtarget, qtype.getCode(), ret, *rcode, lwr.d_records);
     return true;
   }
 
@@ -6187,7 +6209,7 @@ bool SyncRes::doDoTtoAuth(const DNSName& nameServer)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, const DNSName& qname, const QType qtype,
                          vector<DNSRecord>& ret,
-                         unsigned int depth, const string& prefix, set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
+                         const string& prefix, set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
                          map<DNSName, vector<ComboAddress>>* fallBack)
 {
   auto luaconfsLocal = g_luaconfs.getLocal();
@@ -6271,12 +6293,12 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         /* setting state to indeterminate since validation is disabled for local auth zone,
            and Insecure would be misleading. */
         context.state = vState::Indeterminate;
-        d_wasOutOfBand = doOOBResolve(qname, qtype, lwr.d_records, depth, prefix, lwr.d_rcode);
+        d_wasOutOfBand = doOOBResolve(qname, qtype, lwr.d_records, prefix, lwr.d_rcode);
         lwr.d_tcbit = false;
         lwr.d_aabit = true;
 
         /* we have received an answer, are we done ? */
-        bool done = processAnswer(context, depth, prefix, lwr, qname, qtype, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
+        bool done = processAnswer(context, prefix, lwr, qname, qtype, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
         if (done) {
           return rcode;
         }
@@ -6295,7 +6317,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
         }
         if (remoteIPs.empty()) {
-          remoteIPs = retrieveAddressesForNS(prefix, qname, tns, depth, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
+          remoteIPs = retrieveAddressesForNS(context, prefix, qname, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
         }
 
         if (remoteIPs.empty()) {
@@ -6403,7 +6425,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           s_nsSpeeds.lock()->find_or_enter(tns->first.empty() ? DNSName(remoteIP->toStringWithPort()) : tns->first, d_now).submit(*remoteIP, static_cast<int>(lwr.d_usec), d_now);
 
           /* we have received an answer, are we done ? */
-          bool done = processAnswer(context, depth, prefix, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
+          bool done = processAnswer(context, prefix, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
           if (done) {
             return rcode;
           }
