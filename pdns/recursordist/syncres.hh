@@ -55,6 +55,7 @@
 #include "rec-tcounters.hh"
 #include "ednsextendederror.hh"
 #include "protozero-trace.hh"
+#include "validate.hh"
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -108,9 +109,17 @@ public:
     unsigned int depth{0}; // Resolution depth
     std::optional<EDNSExtendedError> extendedError;
     vState state{vState::Indeterminate};
+    std::string prefix; // Log prefix for trace
+
+    // Resets the Context, except for the depth and prefix
+    void reset()
+    {
+      extendedError.reset();
+      state = vState::Indeterminate;
+    }
   };
 
-  vState getDSRecords(Context& context, const DNSName& zone, dsset_t& dsSet, bool onlyTA, const string& prefix, bool bogusOnNXD = true, bool* foundCut = nullptr);
+  vState getDSRecords(Context& context, const DNSName& zone, dsset_t& dsSet, bool onlyTA, bool bogusOnNXD = true, bool* foundCut = nullptr);
 
   class AuthDomain
   {
@@ -332,7 +341,7 @@ public:
   explicit SyncRes(const struct timeval& now);
 
   int beginResolve(const DNSName& qname, QType qtype, QClass qclass, vector<DNSRecord>& ret, unsigned int depth = 0);
-  bool tryDoT(const DNSName& qname, QType qtype, const DNSName& nsName, ComboAddress address, time_t);
+  bool tryDoT(Context& context, const DNSName& qname, QType qtype, const DNSName& nsName, ComboAddress address, time_t);
 
   void setId(int threadid)
   {
@@ -695,51 +704,51 @@ private:
   void addAdditionals(Context& context, QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned int additionaldepth, bool& additionalsNotInCache);
   bool addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret);
 
-  void updateQueryCounts(const string& prefix, const DNSName& qname, const ComboAddress& address, bool doTCP, bool doDoT);
+  void updateQueryCounts(Context& context, const DNSName& qname, const ComboAddress& address, bool doTCP, bool doDoT);
   static bool doDoTtoAuth(const DNSName& nameServer);
   int doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, const DNSName& qname, QType qtype, vector<DNSRecord>& ret,
-                  const string& prefix, set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
+                  set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
                   std::map<DNSName, std::vector<ComboAddress>>* fallback);
-  void ednsStats(std::optional<Netmask>& ednsmask, const DNSName& qname, const string& prefix);
+  void ednsStats(Context& context, std::optional<Netmask>& ednsmask, const DNSName& qname);
   void incTimeoutStats(const ComboAddress& remoteIP);
   void checkTotalTime(const DNSName& qname, QType qtype, std::optional<EDNSExtendedError>& extendedError) const;
-  bool doResolveAtThisIP(const std::string& prefix, const DNSName& qname, QType qtype, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
-  bool processAnswer(Context& context, const string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
+  bool doResolveAtThisIP(Context& context, const DNSName& qname, QType qtype, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
+  bool processAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
   int doResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
   int doResolveNoQNameMinimization(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(const AuthDomain& domain, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
-  bool doOOBResolve(const DNSName& qname, QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res);
+  bool doOOBResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
   static bool isRecursiveForwardOrAuth(const DNSName& qname);
   static bool isForwardOrAuth(const DNSName& qname);
   static domainmap_t::const_iterator getBestAuthZone(DNSName* qname);
-  bool doCNAMECacheCheck(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
-  bool doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, const string& prefix, int& res);
-  bool canUseRecords(const std::string& prefix, const DNSName& qname, const DNSName& name, QType qtype, vState state);
-  void getBestNSFromCache(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, const string& prefix, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
-  DNSName getBestNSNamesFromCache(Context& context, const DNSName& qname, QType qtype, NsSet& nsset, bool* flawedNSSet, const string& prefix, set<GetBestNSAnswer>& beenthere);
+  bool doCNAMECacheCheck(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
+  bool doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, int& res);
+  bool canUseRecords(Context& context, const DNSName& qname, const DNSName& name, QType qtype, vState state);
+  void getBestNSFromCache(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
+  DNSName getBestNSNamesFromCache(Context& context, const DNSName& qname, QType qtype, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere);
 
-  vector<std::pair<DNSName, float>> shuffleInSpeedOrder(const DNSName& qname, NsSet& nameservers, const string& prefix);
-  vector<ComboAddress> shuffleForwardSpeed(const DNSName& qname, const vector<ComboAddress>& rnameservers, const string& prefix, bool wasRd);
+  vector<std::pair<DNSName, float>> shuffleInSpeedOrder(Context& context, const DNSName& qname, NsSet& nameservers);
+  vector<ComboAddress> shuffleForwardSpeed(Context& context, const DNSName& qname, const vector<ComboAddress>& rnameservers, bool wasRd);
   static bool moreSpecificThan(const DNSName& lhs, const DNSName& rhs);
-  void selectNSOnSpeed(const DNSName& qname, const string& prefix, vector<ComboAddress>& ret);
-  vector<ComboAddress> getAddrs(Context& context, const DNSName& qname, const string& prefix, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
+  void selectNSOnSpeed(Context& context, const DNSName& qname, vector<ComboAddress>& ret);
+  vector<ComboAddress> getAddrs(Context& context, const DNSName& qname, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
 
   bool nameserversBlockedByRPZ(const DNSFilterEngine& dfe, const NsSet& nameservers);
   bool nameserverIPBlockedByRPZ(const DNSFilterEngine& dfe, const ComboAddress&);
   void checkMaxQperQ(const DNSName& qname) const;
-  bool throttledOrBlocked(const std::string& prefix, const ComboAddress& remoteIP, const DNSName& qname, QType qtype, bool pierceDontQuery);
+  bool throttledOrBlocked(Context& context, const ComboAddress& remoteIP, const DNSName& qname, QType qtype, bool pierceDontQuery);
 
-  vector<ComboAddress> retrieveAddressesForNS(Context& context, const std::string& prefix, const DNSName& qname, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
+  vector<ComboAddress> retrieveAddressesForNS(Context& context, const DNSName& qname, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
 
-  void sanitizeRecords(const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
-  void sanitizeRecordsPass2(const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
+  void sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
+  void sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
   /* This function will check whether the answer should have the AA bit set, and will set if it should be set and isn't.
      This is unfortunately needed to deal with very crappy so-called DNS servers */
-  void fixupAnswer(const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
-  void rememberParentSetIfNeeded(Context& context, const DNSName& domain, const vector<DNSRecord>& newRecords, const string& prefix);
-  RCode::rcodes_ updateCacheFromRecords(Context& context, const string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>&, bool sendRDQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state);
-  bool processRecords(Context& context, const std::string& prefix, const DNSName& qname, QType qtype, const DNSName& auth, LWResult& lwr, bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode);
+  void fixupAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
+  void rememberParentSetIfNeeded(Context& context, const DNSName& domain, const vector<DNSRecord>& newRecords);
+  RCode::rcodes_ updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>&, bool sendRDQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state);
+  bool processRecords(Context& context, const DNSName& qname, QType qtype, const DNSName& auth, LWResult& lwr, bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode);
 
   bool doSpecialNamesResolve(const DNSName& qname, QType qtype, QClass qclass, vector<DNSRecord>& ret);
 
@@ -749,28 +758,28 @@ private:
 
   static bool validationEnabled();
   uint32_t computeLowestTTD(const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures, uint32_t signaturesTTL, const MemRecursorCache::AuthRecsVec& authorityRecs) const;
-  void updateValidationState(const DNSName& qname, vState& state, vState stateUpdate, const string& prefix);
-  vState validateRecordsWithSigs(Context& context, const string& prefix, const DNSName& qname, QType qtype, const DNSName& name, QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures);
-  vState validateDNSKeys(Context& context, const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures, const string& prefix);
-  vState getDNSKeys(Context& context, const DNSName& signer, skeyset_t& keys, bool& servFailOccurred, const string& prefix);
-  dState getDenialValidationState(const NegCache::NegCacheEntry& negEntry, dState expectedState, bool referralToUnsigned, const string& prefix);
-  void updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, dState denialState, dState expectedState, bool isDS, const string& prefix);
-  void computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, QType qtype, int res, const string& prefix);
-  vState getTA(const DNSName& zone, dsset_t& dsSet, const string& prefix);
-  vState getValidationStatus(Context& context, const DNSName& name, bool wouldBeValid, bool typeIsDS, const string& prefix);
+  void updateValidationState(Context& context, const DNSName& qname, vState& state, vState stateUpdate);
+  vState validateRecordsWithSigs(Context& context, const DNSName& qname, QType qtype, const DNSName& name, QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures);
+  vState validateDNSKeys(Context& context, const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures);
+  vState getDNSKeys(Context& context, const DNSName& signer, skeyset_t& keys, bool& servFailOccurred);
+  dState getDenialValidationState(Context& context, const NegCache::NegCacheEntry& negEntry, dState expectedState, bool referralToUnsigned);
+  void updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, dState denialState, dState expectedState, bool isDS);
+  void computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, QType qtype, int res);
+  vState getTA(Context& context, const DNSName& zone, dsset_t& dsSet);
+  vState getValidationStatus(Context& context, const DNSName& name, bool wouldBeValid, bool typeIsDS);
   void updateValidationStatusInCache(const DNSName& qname, QType qtype, bool aaFlag, vState newState) const;
-  void initZoneCutsFromTA(const DNSName& from, const string& prefix);
-  size_t countSupportedDS(const dsset_t& dsSet, const string& prefix);
+  void initZoneCutsFromTA(Context& context, const DNSName& from);
+  size_t countSupportedDS(Context& context, const dsset_t& dsSet);
 
-  void handleNewTarget(Context& context, const std::string& prefix, const DNSName& qname, const DNSName& newtarget, QType qtype, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer);
+  void handleNewTarget(Context& context, const DNSName& qname, const DNSName& newtarget, QType qtype, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer);
 
-  void handlePolicyHit(Context& context, const std::string& prefix, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, bool& done, int& rcode);
+  void handlePolicyHit(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, bool& done, int& rcode);
   unsigned int getAdjustedRecursionBound() const;
 
-  vState checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, const std::string& prefix, unsigned int wildcardLabelsCount);
+  vState checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int wildcardLabelsCount);
 
-  tcache_t validateSignatures(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse);
-  void checkDenialOfExistence(Context& context, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache);
+  tcache_t validateSignatures(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse);
+  void checkDenialOfExistence(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache);
 
   void setUpdatingRootNS()
   {
