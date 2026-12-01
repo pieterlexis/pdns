@@ -2723,7 +2723,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
       }
 
       if (needWildcardProof) {
-        auto recordState = checkWildcardProof(foundName, foundQT, ret, wasAuth, context.state, depth, prefix, *labelsCount);
+        auto recordState = checkWildcardProof(context, foundName, foundQT, ret, wasAuth, depth, prefix, *labelsCount);
         if (recordState != context.state) {
           updateValidationStatusInCache(foundName, foundQT, wasAuth, recordState);
           context.state = recordState;
@@ -3150,7 +3150,11 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
     LOG(endl);
     if (found && !expired) {
       if (needWildcardProof) {
-        auto recordState = checkWildcardProof(qname, qtype, ret, wasCachedAuth, cachedState, depth, prefix, *labelsCount);
+        // TODO: figure out if we *really* need a new Context
+        Context newContext;
+        newContext.state = cachedState;
+        auto recordState = checkWildcardProof(newContext, qname, qtype, ret, wasCachedAuth, depth, prefix, *labelsCount);
+        cachedState = newContext.state;
         if (recordState != cachedState) {
           updateValidationStatusInCache(qname, qtype, wasCachedAuth, recordState);
           cachedState = recordState;
@@ -5237,10 +5241,10 @@ dState SyncRes::getDenialValidationState(const NegCache::NegCacheEntry& negEntry
   return getDenial(csp, negEntry.d_name, negEntry.d_qtype.getCode(), referralToUnsigned, expectedState == dState::NXQTYPE, d_validationContext, LogObject(prefix));
 }
 
-vState SyncRes::checkWildcardProof(const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, vState& state, unsigned int depth, const std::string& prefix, unsigned int wildcardLabelsCount)
+vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int depth, const std::string& prefix, unsigned int wildcardLabelsCount)
 {
-  if (vStateIsBogus(state)) {
-    return state;
+  if (vStateIsBogus(context.state)) {
+    return context.state;
   }
 
   /* positive answer synthesized from a wildcard */
@@ -5277,7 +5281,7 @@ vState SyncRes::checkWildcardProof(const DNSName& name, const QType& type, const
     LOG(prefix << name << ": Invalid denial in wildcard expanded positive response found for " << name << ", returning Bogus, res=" << res << endl);
   }
 
-  updateValidationState(name, state, tmpState, prefix);
+  updateValidationState(name, context.state, tmpState, prefix);
 
   /* we already stored the record with a different validation status, let's fix it */
   updateValidationStatusInCache(name, type, isAA, tmpState);
@@ -5922,9 +5926,9 @@ static void normalizeTTLs(const LWResult::AnswerType answerType, std::vector<DNS
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache, vState& state)
+void SyncRes::checkDenialOfExistence(Context& context, unsigned int depth, const std::string& prefix, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache)
 {
-  if (!vStateIsBogus(state) && !lwr.d_synthesizedFromWildcard.empty()) {
+  if (!vStateIsBogus(context.state) && !lwr.d_synthesizedFromWildcard.empty()) {
     // check denial of existence if the answer has been generated from a wildcard,
     // because then the name needs not to exist for the wildcard to apply
     for (auto& rec : lwr.d_records) {
@@ -5943,7 +5947,7 @@ void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& pref
         if (wildcardIt->second.shouldDenialOfExistenceBeValidated()) {
           // the second parameter, qtype, can go once the validation will be done before updating the cache
           auto& recordState = tcache.at(CacheKey{rec.d_name, rec.d_type, rec.d_place}).validationState;
-          recordState = checkWildcardProof(wildcardIt->first, rec.d_type, lwr.d_records, lwr.d_aabit, state, depth, prefix, wildcardIt->second.d_labelsCount);
+          recordState = checkWildcardProof(context, wildcardIt->first, rec.d_type, lwr.d_records, lwr.d_aabit, depth, prefix, wildcardIt->second.d_labelsCount);
         }
       }
     }
@@ -5954,7 +5958,7 @@ void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& pref
   }
 
   if (lwr.d_answerType == LWResult::AnswerType::Referral) {
-    if (lwr.d_seenNSEC && lwr.d_newAuth && !vStateIsBogus(state)) {
+    if (lwr.d_seenNSEC && lwr.d_newAuth && !vStateIsBogus(context.state)) {
       /* we might have received a denial of the DS, let's check */
       NegCache::NegCacheEntry negEntry;
       uint32_t lowestTTL = std::numeric_limits<uint32_t>::max();
@@ -5986,16 +5990,16 @@ void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& pref
     return;
   }
 
-  if (!lwr.d_seenSOA && !vStateIsBogus(state)) {
+  if (!lwr.d_seenSOA && !vStateIsBogus(context.state)) {
     auto tempState = getValidationStatus(qname, false, qtype == QType::DS, depth, prefix);
     if (tempState == vState::Secure) {
       LOG(prefix << qname << ": NXDOMAIN without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
-      updateValidationState(qname, state, vState::BogusMissingNegativeIndication, prefix);
+      updateValidationState(qname, context.state, vState::BogusMissingNegativeIndication, prefix);
     }
     else {
       /* we might not have validated any record, because we did get a NXDOMAIN without any SOA
          from an insecure zone, for example */
-      updateValidationState(qname, state, tempState, prefix);
+      updateValidationState(qname, context.state, tempState, prefix);
     }
     return;
   }
@@ -6026,8 +6030,8 @@ void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& pref
     negEntry.d_auth = lwr.d_seenSOA.has_value() ? lwr.d_seenSOA.value() : auth;
     harvestNXRecords(lwr.d_records, negEntry, d_now.tv_sec, &lowestTTL);
 
-    if (vStateIsBogus(state)) {
-      negEntry.d_validationState = state;
+    if (vStateIsBogus(context.state)) {
+      negEntry.d_validationState = context.state;
     }
     else {
       /* here we need to get the validation status of the zone telling us that the domain does not
@@ -6035,11 +6039,11 @@ void SyncRes::checkDenialOfExistence(unsigned int depth, const std::string& pref
       auto recordState = getValidationStatus(rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS, depth, prefix);
       if (recordState == vState::Secure) {
         dState denialState = getDenialValidationState(negEntry, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, false, prefix);
-        updateDenialValidationState(qname, negEntry.d_validationState, negEntry.d_name, state, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, depth, prefix);
+        updateDenialValidationState(qname, negEntry.d_validationState, negEntry.d_name, context.state, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS, depth, prefix);
       }
       else {
         negEntry.d_validationState = recordState;
-        updateValidationState(qname, state, negEntry.d_validationState, prefix);
+        updateValidationState(qname, context.state, negEntry.d_validationState, prefix);
       }
     }
 
@@ -6076,7 +6080,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
 
   auto tcache = validateSignatures(prefix, lwr, qname, qtype, auth, wasForwarded && sendRDQuery, context.state, depth);
   // will also update the negative cache
-  checkDenialOfExistence(depth, prefix, lwr, qname, qtype, auth, tcache, context.state);
+  checkDenialOfExistence(context, depth, prefix, lwr, qname, qtype, auth, tcache);
 
   *rcode = updateCacheFromRecords(depth, prefix, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
   if (*rcode != RCode::NoError) {
