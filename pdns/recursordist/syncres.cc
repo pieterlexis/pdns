@@ -3467,8 +3467,8 @@ void SyncRes::handlePolicyHit(const std::string& prefix, const DNSName& qname, c
 
       if (dnsRecord.d_name == qname && dnsRecord.d_type == QType::CNAME && qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
-          vState newTargetState = vState::Indeterminate;
-          handleNewTarget(prefix, qname, content->getTarget(), qtype.getCode(), ret, rcode, depth, {}, newTargetState);
+          Context context;
+          handleNewTarget(context, prefix, qname, content->getTarget(), qtype.getCode(), ret, rcode, depth, {});
         }
       }
     }
@@ -5836,7 +5836,7 @@ bool SyncRes::doResolveAtThisIP(const std::string& prefix, const DNSName& qname,
   return true;
 }
 
-void SyncRes::handleNewTarget(const std::string& prefix, const DNSName& qname, const DNSName& newtarget, const QType qtype, std::vector<DNSRecord>& ret, int& rcode, unsigned int depth, const std::vector<DNSRecord>& recordsFromAnswer, vState& state)
+void SyncRes::handleNewTarget(Context& context, const std::string& prefix, const DNSName& qname, const DNSName& newtarget, const QType qtype, std::vector<DNSRecord>& ret, int& rcode, unsigned int depth, const std::vector<DNSRecord>& recordsFromAnswer)
 {
   if (newtarget == qname) {
     LOG(prefix << qname << ": Status=got a CNAME referral to self, returning SERVFAIL" << endl);
@@ -5885,8 +5885,8 @@ void SyncRes::handleNewTarget(const std::string& prefix, const DNSName& qname, c
   set<GetBestNSAnswer> beenthere;
   Context cnameContext;
   rcode = doResolve(cnameContext, newtarget, qtype, ret, depth + 1, beenthere);
-  LOG(prefix << qname << ": Updating validation state for response to " << qname << " from " << state << " with the state from the CNAME quest: " << cnameContext.state << endl);
-  updateValidationState(qname, state, cnameContext.state, prefix);
+  LOG(prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
+  updateValidationState(qname, context.state, cnameContext.state, prefix);
 }
 
 static void normalizeTTLs(const LWResult::AnswerType answerType, std::vector<DNSRecord>& records, bool updatingRootNS, bool ecsSpecific, unsigned int maximumTTL, unsigned int minimumTTL, unsigned int minimumECSTTL, unsigned int maxNegativeAnswerTTL)
@@ -6105,7 +6105,7 @@ bool SyncRes::processAnswer(Context& context, unsigned int depth, const string& 
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(prefix, qname, newtarget, qtype.getCode(), ret, *rcode, depth, lwr.d_records, context.state);
+    handleNewTarget(context, prefix, qname, newtarget, qtype.getCode(), ret, *rcode, depth, lwr.d_records);
     return true;
   }
 
