@@ -743,11 +743,11 @@ private:
 
   vector<ComboAddress> retrieveAddressesForNS(Context& context, const DNSName& qname, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
 
-  void sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
-  void sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
+  void sanitizeRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery);
+  void sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
   /* This function will check whether the answer should have the AA bit set, and will set if it should be set and isn't.
      This is unfortunately needed to deal with very crappy so-called DNS servers */
-  void fixupAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery);
+  void fixupAnswer(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery);
   void rememberParentSetIfNeeded(Context& context, const DNSName& domain, const vector<DNSRecord>& newRecords);
   RCode::rcodes_ updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>&, bool sendRDQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state);
   bool processRecords(Context& context, const DNSName& qname, QType qtype, const DNSName& auth, LWResult& lwr, bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode);
