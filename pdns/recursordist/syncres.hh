@@ -717,7 +717,7 @@ private:
   bool doResolveAtThisIP(Context& context, const DNSName& qname, QType qtype, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
   bool processAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
-  int doResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
+  int doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
   int doResolveNoQNameMinimization(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(const AuthDomain& domain, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
   bool doOOBResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
