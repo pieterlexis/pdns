@@ -1011,26 +1011,26 @@ uint8_t SyncRes::AuthDomain::getRecords(const DNSName& qname, const QType qtype,
   return result;
 }
 
-bool SyncRes::doOOBResolve(const AuthDomain& domain, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, int& res)
+bool SyncRes::doOOBResolve(Context& context, const AuthDomain& domain, vector<DNSRecord>& ret, int& res)
 {
   d_authzonequeries++;
   t_Counters.at(rec::Counter::authzonequeries)++;
 
-  res = domain.getRecords(qname, qtype, ret);
+  res = domain.getRecords(context.qname, context.qtype, ret);
   return true;
 }
 
-bool SyncRes::doOOBResolve(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, int& res)
+bool SyncRes::doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res)
 {
-  DNSName authdomain(qname);
+  DNSName authdomain(context.qname);
   const auto iter = getBestAuthZone(&authdomain);
   if (iter == t_sstorage.domainmap->end() || !iter->second.isAuth()) {
-    LOG(context.prefix << qname << ": Auth storage has no zone for this query!" << endl);
+    LOG(context.prefix << context.qname << ": Auth storage has no zone for this query!" << endl);
     return false;
   }
 
-  LOG(context.prefix << qname << ": Auth storage has data, zone='" << authdomain << "'" << endl);
-  return doOOBResolve(iter->second, qname, qtype, ret, res);
+  LOG(context.prefix << context.qname << ": Auth storage has data, zone='" << authdomain << "'" << endl);
+  return doOOBResolve(context, iter->second, ret, res);
 }
 
 bool SyncRes::isRecursiveForwardOrAuth(const DNSName& qname)
@@ -1931,7 +1931,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (iter->second.isAuth()) {
           LOG(context.prefix << context.qname << ": Cache only lookup for '" << context.qname << "|" << context.qtype << "', in auth zone" << endl);
           ret.clear();
-          d_wasOutOfBand = doOOBResolve(context, context.qname, context.qtype, ret, res);
+          d_wasOutOfBand = doOOBResolve(context, ret, res);
           if (fromCache != nullptr) {
             *fromCache = d_wasOutOfBand;
           }
@@ -6315,7 +6315,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         /* setting state to indeterminate since validation is disabled for local auth zone,
            and Insecure would be misleading. */
         context.state = vState::Indeterminate;
-        d_wasOutOfBand = doOOBResolve(context, context.qname, context.qtype, lwr.d_records, lwr.d_rcode);
+        d_wasOutOfBand = doOOBResolve(context, lwr.d_records, lwr.d_rcode);
         lwr.d_tcbit = false;
         lwr.d_aabit = true;
 
