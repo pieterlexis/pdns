@@ -719,8 +719,8 @@ private:
 
   int doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
   int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
-  bool doOOBResolve(const AuthDomain& domain, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
-  bool doOOBResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
+  bool doOOBResolve(Context& context, const AuthDomain& domain, vector<DNSRecord>& ret, int& res);
+  bool doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res);
   static bool isRecursiveForwardOrAuth(const DNSName& qname);
   static bool isForwardOrAuth(const DNSName& qname);
   static domainmap_t::const_iterator getBestAuthZone(DNSName* qname);
