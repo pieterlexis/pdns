@@ -1958,7 +1958,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     /* When we are looking for a DS, we want to the non-CNAME cache check first
        because we can actually have a DS (from the parent zone) AND a CNAME (from
        the child zone), and what we really want is the DS */
-    if (context.qtype != QType::DS && doCNAMECacheCheck(context, context.qname, context.qtype, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    if (context.qtype != QType::DS && doCNAMECacheCheck(context, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -1998,7 +1998,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       return res;
     }
 
-    if (doCacheCheck(context, context.qname, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, context.qtype, ret, res)) {
+    if (doCacheCheck(context, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, ret, res)) {
       // we done
       d_wasOutOfBand = wasAuthZone;
       if (fromCache != nullptr) {
@@ -2018,7 +2018,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     }
 
     /* if we have not found a cached DS (or denial of), now is the time to look for a CNAME */
-    if (context.qtype == QType::DS && doCNAMECacheCheck(context, context.qname, context.qtype, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    if (context.qtype == QType::DS && doCNAMECacheCheck(context, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -2618,7 +2618,7 @@ static void checkIfAnswerContainsRecordsExpandedFromAWildcard(LWResult& lwr, con
   }
 }
 
-bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
 {
   vector<DNSRecord> cset;
   MemRecursorCache::SigRecs signatures = MemRecursorCache::s_emptySigRecs;
@@ -2644,21 +2644,21 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
     flags |= MemRecursorCache::ServeStale;
   }
   MemRecursorCache::Extra extra;
-  if (g_recCache->get(d_now.tv_sec, qname, QType::CNAME, flags, &cset, d_cacheRemote, d_routingTag, d_doDNSSEC ? &signatures : nullptr, d_doDNSSEC ? &authorityRecs : nullptr, &d_wasVariable, &context.state, &wasAuth, &authZone, &extra) > 0) {
-    foundName = qname;
+  if (g_recCache->get(d_now.tv_sec, context.qname, QType::CNAME, flags, &cset, d_cacheRemote, d_routingTag, d_doDNSSEC ? &signatures : nullptr, d_doDNSSEC ? &authorityRecs : nullptr, &d_wasVariable, &context.state, &wasAuth, &authZone, &extra) > 0) {
+    foundName = context.qname;
     foundQT = QType::CNAME;
     d_fromAuthIP = extra.d_address;
   }
 
-  if (foundName.empty() && qname != g_rootdnsname) {
+  if (foundName.empty() && context.qname != g_rootdnsname) {
     // look for a DNAME cache hit
-    auto labels = qname.getRawLabels();
+    auto labels = context.qname.getRawLabels();
     DNSName dnameName(g_rootdnsname);
 
     do {
       dnameName.prependRawLabel(labels.back());
       labels.pop_back();
-      if (dnameName == qname && qtype != QType::DNAME) { // The client does not want a DNAME, but we've reached the QNAME already. So there is no match
+      if (dnameName == context.qname && context.qtype != QType::DNAME) { // The client does not want a DNAME, but we've reached the QNAME already. So there is no match
         break;
       }
       if (g_recCache->get(d_now.tv_sec, dnameName, QType::DNAME, flags, &cset, d_cacheRemote, d_routingTag, d_doDNSSEC ? &signatures : nullptr, d_doDNSSEC ? &authorityRecs : nullptr, &d_wasVariable, &context.state, &wasAuth, &authZone, &extra) > 0) {
@@ -2674,10 +2674,10 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
     return false;
   }
 
-  if (qtype == QType::DS && authZone == qname) {
+  if (context.qtype == QType::DS && authZone == context.qname) {
     /* CNAME at APEX of the child zone, we can't use that to prove that
        there is no DS */
-    LOG(context.prefix << qname << ": Found a " << foundQT.toString() << " cache hit of '" << qname << "' from " << authZone << ", but such a record at the apex of the child zone does not prove that there is no DS in the parent zone" << endl);
+    LOG(context.prefix << context.qname << ": Found a " << foundQT.toString() << " cache hit of '" << context.qname << "' from " << authZone << ", but such a record at the apex of the child zone does not prove that there is no DS in the parent zone" << endl);
     return false;
   }
 
@@ -2693,13 +2693,13 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
       if (!wasAuthZone && shouldValidate() && (wasAuth || wasForwardRecurse) && context.state == vState::Indeterminate && d_requireAuthData) {
         /* This means we couldn't figure out the state when this entry was cached */
         /* if we were looking for a DS, found none then arrived here and found a CNAME, we _know_ there is no cut, so we need to look for the status of the parent zone*/
-        bool isDSQuery = qtype == QType::DS;
+        bool isDSQuery = context.qtype == QType::DS;
         vState recordState = getValidationStatus(context, foundName, !signatures->empty(), isDSQuery);
         if (recordState == vState::Secure) {
-          LOG(context.prefix << qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, validating.." << endl);
-          context.state = SyncRes::validateRecordsWithSigs(context, qname, qtype, foundName, foundQT, cset, *signatures);
+          LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, validating.." << endl);
+          context.state = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, foundName, foundQT, cset, *signatures);
           if (context.state != vState::Indeterminate) {
-            LOG(context.prefix << qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, new validation result is " << context.state << endl);
+            LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, new validation result is " << context.state << endl);
             if (vStateIsBogus(context.state)) {
               capTTL = s_maxbogusttl;
             }
@@ -2709,7 +2709,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
         }
       }
 
-      LOG(context.prefix << qname << ": Found cache " << foundQT.toString() << " hit for '" << foundName << "|" << foundQT.toString() << "' to '" << record.getContent()->getZoneRepresentation() << "', validation state is " << context.state << endl);
+      LOG(context.prefix << context.qname << ": Found cache " << foundQT.toString() << " hit for '" << foundName << "|" << foundQT.toString() << "' to '" << record.getContent()->getZoneRepresentation() << "', validation state is " << context.state << endl);
 
       DNSRecord dnsRecord = record;
       auto alreadyPresent = false;
@@ -2759,7 +2759,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
 
       DNSName newTarget;
       if (foundQT == QType::DNAME) {
-        if (qtype == QType::DNAME && qname == foundName) { // client wanted the DNAME, no need to synthesize a CNAME
+        if (context.qtype == QType::DNAME && context.qname == foundName) { // client wanted the DNAME, no need to synthesize a CNAME
           res = RCode::NoError;
           return true;
         }
@@ -2769,7 +2769,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
           throw ImmediateServFailException("Unable to get record content for " + foundName.toLogString() + "|DNAME cache entry");
         }
         const auto& dnameSuffix = dnameRR->getTarget();
-        DNSName targetPrefix = qname.makeRelative(foundName);
+        DNSName targetPrefix = context.qname.makeRelative(foundName);
         try {
           dnsRecord.d_type = QType::CNAME;
           dnsRecord.d_name = targetPrefix + foundName;
@@ -2783,15 +2783,15 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
           throw ImmediateServFailException("Unable to perform DNAME substitution(DNAME owner: '" + foundName.toLogString() + "', DNAME target: '" + dnameSuffix.toLogString() + "', substituted name: '" + targetPrefix.toLogString() + "." + dnameSuffix.toLogString() + "' : " + e.what());
         }
 
-        LOG(context.prefix << qname << ": Synthesized " << dnsRecord.d_name << "|CNAME " << newTarget << endl);
+        LOG(context.prefix << context.qname << ": Synthesized " << dnsRecord.d_name << "|CNAME " << newTarget << endl);
       }
 
-      if (qtype == QType::CNAME) { // perhaps they really wanted a CNAME!
+      if (context.qtype == QType::CNAME) { // perhaps they really wanted a CNAME!
         res = RCode::NoError;
         return true;
       }
 
-      if (qtype == QType::DS || qtype == QType::DNSKEY) {
+      if (context.qtype == QType::DS || context.qtype == QType::DNSKEY) {
         res = RCode::NoError;
         return true;
       }
@@ -2806,16 +2806,16 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
         newTarget = cnameContent->getTarget();
       }
 
-      if (qname == newTarget) {
+      if (context.qname == newTarget) {
         string msg = "Got a CNAME referral (from cache) to self";
-        LOG(context.prefix << qname << ": " << msg << endl);
+        LOG(context.prefix << context.qname << ": " << msg << endl);
         throw ImmediateServFailException(std::move(msg));
       }
 
-      if (newTarget.isPartOf(qname)) {
+      if (newTarget.isPartOf(context.qname)) {
         // a.b.c. CNAME x.a.b.c will go to great depths with QM on
         string msg = "Got a CNAME referral (from cache) to child, disabling QM";
-        LOG(context.prefix << qname << ": " << msg << endl);
+        LOG(context.prefix << context.qname << ": " << msg << endl);
         setQNameMinimization(false);
       }
 
@@ -2828,12 +2828,12 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
       const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newTarget, ret);
       if (CNAMELoop) {
         string msg = "got a CNAME referral (from cache) that causes a loop";
-        LOG(context.prefix << qname << ": Status=" << msg << endl);
+        LOG(context.prefix << context.qname << ": Status=" << msg << endl);
         throw ImmediateServFailException(std::move(msg));
       }
       if (numCNAMEs > s_max_CNAMES_followed) {
         string msg = "max number of CNAMEs exceeded";
-        LOG(context.prefix << qname << ": Status=" << msg << endl);
+        LOG(context.prefix << context.qname << ": Status=" << msg << endl);
         throw ImmediateServFailException(std::move(msg));
       }
 
@@ -2845,14 +2845,14 @@ bool SyncRes::doCNAMECacheCheck(Context& context, const DNSName& qname, const QT
       // Be aware that going out on the network might be disabled (cache-only), for example because we are in QM Step0,
       // so you can't trust that a real lookup will have been made.
       res = doResolve(cnameContext, ret, beenthere);
-      LOG(context.prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
+      LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
       pdns::dedupRecords(ret); // multiple NSECS could have been added, #14120
-      updateValidationState(context, qname, context.state, cnameContext.state);
+      updateValidationState(context, context.qname, context.state, cnameContext.state);
 
       return true;
     }
   }
-  throw ImmediateServFailException("Could not determine whether or not there was a CNAME or DNAME in cache for '" + qname.toLogString() + "'");
+  throw ImmediateServFailException("Could not determine whether or not there was a CNAME or DNAME in cache for '" + context.qname.toLogString() + "'");
 }
 
 static void reapRecordsFromNegCacheEntryForValidation(SyncRes::tcache_t& tcache, const vector<DNSRecord>& records)
@@ -2952,7 +2952,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
   }
 }
 
-bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, int& res) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, vector<DNSRecord>& ret, int& res) // NOLINT(readability-function-cognitive-complexity)
 {
   bool giveNegative = false;
 
@@ -2961,9 +2961,9 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
   vState cachedState{};
   NegCache::NegCacheEntry negEntry;
 
-  if (s_rootNXTrust && g_negCache->getRootNXTrust(qname, d_now, negEntry, d_serveStale, d_refresh) && negEntry.d_auth.isRoot() && (!wasForwardedOrAuthZone || authname.isRoot())) { // when forwarding, the root may only neg-cache if it was forwarded to.
+  if (s_rootNXTrust && g_negCache->getRootNXTrust(context.qname, d_now, negEntry, d_serveStale, d_refresh) && negEntry.d_auth.isRoot() && (!wasForwardedOrAuthZone || authname.isRoot())) { // when forwarding, the root may only neg-cache if it was forwarded to.
     sttl = negEntry.d_ttd - d_now.tv_sec;
-    LOG(context.prefix << qname << ": Entire name '" << qname << "', is negatively cached via '" << negEntry.d_auth << "' & '" << negEntry.d_name << "' for another " << sttl << " seconds" << endl);
+    LOG(context.prefix << context.qname << ": Entire name '" << context.qname << "', is negatively cached via '" << negEntry.d_auth << "' & '" << negEntry.d_name << "' for another " << sttl << " seconds" << endl);
     res = RCode::NXDomain;
     giveNegative = true;
     cachedState = negEntry.d_validationState;
@@ -2971,14 +2971,14 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
       context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result synthesized by root-nx-trust"};
     }
   }
-  else if (g_negCache->get(qname, qtype, d_now, negEntry, false, d_serveStale, d_refresh)) {
+  else if (g_negCache->get(context.qname, context.qtype, d_now, negEntry, false, d_serveStale, d_refresh)) {
     /* If we are looking for a DS, discard NXD if auth == qname
        and ask for a specific denial instead */
-    if (qtype != QType::DS || negEntry.d_qtype.getCode() != 0 || negEntry.d_auth != qname || g_negCache->get(qname, qtype, d_now, negEntry, true, d_serveStale, d_refresh)) {
+    if (context.qtype != QType::DS || negEntry.d_qtype.getCode() != 0 || negEntry.d_auth != context.qname || g_negCache->get(context.qname, context.qtype, d_now, negEntry, true, d_serveStale, d_refresh)) {
       /* Careful! If the client is asking for a DS that does not exist, we need to provide the SOA along with the NSEC(3) proof
          and we might not have it if we picked up the proof from a delegation, in which case we need to keep on to do the actual DS
          query. */
-      if (qtype == QType::DS && negEntry.d_qtype.getCode() != 0 && !d_externalDSQuery.empty() && qname == d_externalDSQuery && !negativeCacheEntryHasSOA(negEntry)) {
+      if (context.qtype == QType::DS && negEntry.d_qtype.getCode() != 0 && !d_externalDSQuery.empty() && context.qname == d_externalDSQuery && !negativeCacheEntryHasSOA(negEntry)) {
         giveNegative = false;
       }
       else {
@@ -2987,14 +2987,14 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
         giveNegative = true;
         cachedState = negEntry.d_validationState;
         if (negEntry.d_qtype.getCode() != 0) {
-          LOG(context.prefix << qname << "|" << qtype << ": Is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
+          LOG(context.prefix << context.qname << "|" << context.qtype << ": Is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
           res = RCode::NoError;
           if (s_addExtendedResolutionDNSErrors) {
             context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result from negative cache"};
           }
         }
         else {
-          LOG(context.prefix << qname << ": Entire name '" << qname << "' is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
+          LOG(context.prefix << context.qname << ": Entire name '" << context.qname << "' is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
           if (s_addExtendedResolutionDNSErrors) {
             context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result from negative cache for entire name"};
           }
@@ -3002,8 +3002,8 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
       }
     }
   }
-  else if (s_hardenNXD != HardenNXD::No && !qname.isRoot() && !wasForwardedOrAuthZone) {
-    auto labels = qname.getRawLabels();
+  else if (s_hardenNXD != HardenNXD::No && !context.qname.isRoot() && !wasForwardedOrAuthZone) {
+    auto labels = context.qname.getRawLabels();
     DNSName negCacheName(g_rootdnsname);
     negCacheName.prependRawLabel(labels.back());
     labels.pop_back();
@@ -3020,7 +3020,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
           sttl = negEntry.d_ttd - d_now.tv_sec;
           giveNegative = true;
           cachedState = negEntry.d_validationState;
-          LOG(context.prefix << qname << ": Name '" << negCacheName << "' and below, is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
+          LOG(context.prefix << context.qname << ": Name '" << negCacheName << "' and below, is negatively cached via '" << negEntry.d_auth << "' for another " << sttl << " seconds" << endl);
           if (s_addExtendedResolutionDNSErrors) {
             context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result synthesized by nothing-below-nxdomain (RFC8020)"};
           }
@@ -3037,8 +3037,8 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
     context.state = cachedState;
 
     if (!wasAuthZone && shouldValidate() && context.state == vState::Indeterminate) {
-      LOG(context.prefix << qname << ": Got vState::Indeterminate state for records retrieved from the negative cache, validating.." << endl);
-      computeNegCacheValidationStatus(context, negEntry, qname, qtype, res);
+      LOG(context.prefix << context.qname << ": Got vState::Indeterminate state for records retrieved from the negative cache, validating.." << endl);
+      computeNegCacheValidationStatus(context, negEntry, context.qname, context.qtype, res);
 
       if (context.state != cachedState && vStateIsBogus(context.state)) {
         sttl = std::min(sttl, s_maxbogusttl);
@@ -3053,7 +3053,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
       addTTLModifiedRecords(negEntry.DNSSECRecords.signatures, sttl, ret);
     }
 
-    LOG(context.prefix << qname << ": Updating validation state with negative cache content for " << qname << " to " << context.state << endl);
+    LOG(context.prefix << context.qname << ": Updating validation state with negative cache content for " << context.qname << " to " << context.state << endl);
     return true;
   }
 
@@ -3082,42 +3082,42 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
   bool needWildcardProof = false;
   std::optional<unsigned int> labelsCount{std::nullopt};
   MemRecursorCache::Extra extra;
-  if (g_recCache->get(d_now.tv_sec, qname, qtype, flags, &cset, d_cacheRemote, d_routingTag, d_doDNSSEC ? &signatures : nullptr, d_doDNSSEC ? &authorityRecs : nullptr, &d_wasVariable, &cachedState, &wasCachedAuth, nullptr, &extra) > 0) {
+  if (g_recCache->get(d_now.tv_sec, context.qname, context.qtype, flags, &cset, d_cacheRemote, d_routingTag, d_doDNSSEC ? &signatures : nullptr, d_doDNSSEC ? &authorityRecs : nullptr, &d_wasVariable, &cachedState, &wasCachedAuth, nullptr, &extra) > 0) {
     d_fromAuthIP = extra.d_address;
 
-    LOG(context.prefix << qname << ": Found cache hit for " << qtype.toString() << ": ");
+    LOG(context.prefix << context.qname << ": Found cache hit for " << context.qtype.toString() << ": ");
 
     if (!wasAuthZone && shouldValidate() && (wasCachedAuth || wasForwardRecurse) && cachedState == vState::Indeterminate && d_requireAuthData) {
 
       /* This means we couldn't figure out the state when this entry was cached */
-      auto recordState = getValidationStatus(context, qname, !signatures->empty(), qtype == QType::DS);
+      auto recordState = getValidationStatus(context, context.qname, !signatures->empty(), context.qtype == QType::DS);
 
       if (recordState == vState::Secure) {
-        LOG(context.prefix << qname << ": Got vState::Indeterminate state from the cache, validating.." << endl);
-        if (qtype == QType::DNSKEY && qname == getSigner(*signatures)) {
-          cachedState = validateDNSKeys(context, qname, cset, *signatures);
+        LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the cache, validating.." << endl);
+        if (context.qtype == QType::DNSKEY && context.qname == getSigner(*signatures)) {
+          cachedState = validateDNSKeys(context, context.qname, cset, *signatures);
         }
         else {
-          if (qtype == QType::ANY) {
+          if (context.qtype == QType::ANY) {
             std::map<QType, CacheEntry> types;
             reapRecordsForValidation(types, cset);
             reapSignaturesForValidation(types, signatures);
 
             for (const auto& type : types) {
               vState cachedRecordState{};
-              if (type.first == QType::DNSKEY && qname == getSigner(type.second.signatures)) {
-                cachedRecordState = validateDNSKeys(context, qname, type.second.records, type.second.signatures);
+              if (type.first == QType::DNSKEY && context.qname == getSigner(type.second.signatures)) {
+                cachedRecordState = validateDNSKeys(context, context.qname, type.second.records, type.second.signatures);
               }
               else {
-                cachedRecordState = SyncRes::validateRecordsWithSigs(context, qname, qtype, qname, type.first, type.second.records, type.second.signatures);
+                cachedRecordState = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, context.qname, type.first, type.second.records, type.second.signatures);
               }
               updateDNSSECValidationState(cachedState, cachedRecordState);
             }
           }
           else {
-            cachedState = SyncRes::validateRecordsWithSigs(context, qname, qtype, qname, qtype, cset, *signatures);
+            cachedState = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, context.qname, context.qtype, cset, *signatures);
           }
-          needWildcardProof = cachedEntryContainsRecordsExpandedFromAWildcard(qname, *signatures, labelsCount);
+          needWildcardProof = cachedEntryContainsRecordsExpandedFromAWildcard(context.qname, *signatures, labelsCount);
         }
       }
       else {
@@ -3125,12 +3125,12 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
       }
 
       if (cachedState != vState::Indeterminate) {
-        LOG(context.prefix << qname << ": Got vState::Indeterminate state from the cache, validation result is " << cachedState << endl);
+        LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the cache, validation result is " << cachedState << endl);
         if (vStateIsBogus(cachedState)) {
           capTTL = s_maxbogusttl;
         }
-        if (qtype != QType::ANY && qtype != QType::ADDR) {
-          updateValidationStatusInCache(qname, qtype, wasCachedAuth, cachedState);
+        if (context.qtype != QType::ANY && context.qtype != QType::ADDR) {
+          updateValidationStatusInCache(context.qname, context.qtype, wasCachedAuth, cachedState);
         }
       }
     }
@@ -3163,7 +3163,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
     for (const auto& signature : *signatures) {
       DNSRecord dnsRecord;
       dnsRecord.d_type = QType::RRSIG;
-      dnsRecord.d_name = qname;
+      dnsRecord.d_name = context.qname;
       dnsRecord.d_ttl = ttl;
       dnsRecord.setContent(signature);
       dnsRecord.d_place = DNSResourceRecord::ANSWER;
@@ -3184,26 +3184,26 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& qname, const DNSName
         Context newContext;
         newContext.state = cachedState;
         newContext.depth = context.depth;
-        auto recordState = checkWildcardProof(newContext, qname, qtype, ret, wasCachedAuth, *labelsCount);
+        auto recordState = checkWildcardProof(newContext, context.qname, context.qtype, ret, wasCachedAuth, *labelsCount);
         cachedState = newContext.state;
         if (recordState != cachedState) {
-          updateValidationStatusInCache(qname, qtype, wasCachedAuth, recordState);
+          updateValidationStatusInCache(context.qname, context.qtype, wasCachedAuth, recordState);
           cachedState = recordState;
         }
       }
       if (!giveNegative) {
         res = 0;
       }
-      LOG(context.prefix << qname << ": Updating validation state with cache content for " << qname << " to " << cachedState << endl);
+      LOG(context.prefix << context.qname << ": Updating validation state with cache content for " << context.qname << " to " << cachedState << endl);
       context.state = cachedState;
       return true;
     }
-    LOG(context.prefix << qname << ": Cache had only stale entries" << endl);
+    LOG(context.prefix << context.qname << ": Cache had only stale entries" << endl);
   }
 
   /* let's check if we have a NSEC covering that record */
   if (g_aggressiveNSECCache && !wasForwardedOrAuthZone) {
-    if (g_aggressiveNSECCache->getDenial(d_now.tv_sec, qname, qtype, ret, res, d_cacheRemote, d_routingTag, d_doDNSSEC, d_validationContext, LogObject(context.prefix))) {
+    if (g_aggressiveNSECCache->getDenial(d_now.tv_sec, context.qname, context.qtype, ret, res, d_cacheRemote, d_routingTag, d_doDNSSEC, d_validationContext, LogObject(context.prefix))) {
       context.state = vState::Secure;
       if (s_addExtendedResolutionDNSErrors) {
         context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result synthesized from aggressive NSEC cache (RFC8198)"};
