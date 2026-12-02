@@ -724,8 +724,8 @@ private:
   static bool isRecursiveForwardOrAuth(const DNSName& qname);
   static bool isForwardOrAuth(const DNSName& qname);
   static domainmap_t::const_iterator getBestAuthZone(DNSName* qname);
-  bool doCNAMECacheCheck(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
-  bool doCacheCheck(Context& context, const DNSName& qname, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, QType qtype, vector<DNSRecord>& ret, int& res);
+  bool doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
+  bool doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, vector<DNSRecord>& ret, int& res);
   bool canUseRecords(Context& context, const DNSName& qname, const DNSName& name, QType qtype, vState state);
   void getBestNSFromCache(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
   DNSName getBestNSNamesFromCache(Context& context, const DNSName& qname, QType qtype, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere);
