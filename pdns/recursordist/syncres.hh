@@ -110,6 +110,8 @@ public:
     std::optional<EDNSExtendedError> extendedError;
     vState state{vState::Indeterminate};
     std::string prefix; // Log prefix for trace
+    DNSName qname; // The name we're trying to find
+    QType qtype;   // The type we're trying to find
 
     // Resets the Context, except for the depth and prefix
     void reset()
