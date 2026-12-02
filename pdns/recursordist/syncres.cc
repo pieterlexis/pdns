@@ -4275,7 +4275,7 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
 
 /* This function will check whether the answer should have the AA bit set, and will set if it should be set and isn't.
    This is unfortunately needed to deal with very crappy so-called DNS servers */
-void SyncRes::fixupAnswer(Context& context, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery)
+void SyncRes::fixupAnswer(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery)
 {
   const bool wasForwardRecurse = wasForwarded && rdQuery;
 
@@ -4298,10 +4298,10 @@ void SyncRes::fixupAnswer(Context& context, LWResult& lwr, const DNSName& qname,
       continue;
     }
 
-    if (rec.d_place == DNSResourceRecord::ANSWER && (rec.d_type == qtype || rec.d_type == QType::CNAME || qtype == QType::ANY) && rec.d_name == qname && rec.d_name.isPartOf(auth)) {
+    if (rec.d_place == DNSResourceRecord::ANSWER && (rec.d_type == context.qtype || rec.d_type == QType::CNAME || context.qtype == QType::ANY) && rec.d_name == context.qname && rec.d_name.isPartOf(auth)) {
       /* This is clearly an answer to the question we were asking, from an authoritative server that is allowed to send it.
          We are going to assume this server is broken and does not know it should set the AA bit, even though it is DNS 101 */
-      LOG(context.prefix << qname << ": Received a record for " << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << " in the answer section from " << auth << ", without the AA bit set. Assuming this server is clueless and setting the AA bit." << endl);
+      LOG(context.prefix << context.qname << ": Received a record for " << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << " in the answer section from " << auth << ", without the AA bit set. Assuming this server is clueless and setting the AA bit." << endl);
       lwr.d_aabit = true;
       return;
     }
@@ -4587,13 +4587,13 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, bool wasForwarded, bool rdQuery)
+void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery)
 {
   const bool wasForwardRecurse = wasForwarded && rdQuery;
   /* list of names for which we will allow A and AAAA records in the additional section
      to remain */
-  std::unordered_set<DNSName> allowedAdditionals = {qname};
-  std::unordered_set<DNSName> allowedAnswerNames = {qname};
+  std::unordered_set<DNSName> allowedAdditionals = {context.qname};
+  std::unordered_set<DNSName> allowedAnswerNames = {context.qname};
   std::unordered_map<DNSName, DNSName> cnameChain;
   bool cnameSeen = false;
   bool haveAnswers = false;
@@ -4612,7 +4612,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
 
     // Disallow QClass != IN
     if (rec->d_class != QClass::IN) {
-      LOG(context.prefix << qname << ": Removing non internet-classed data received from " << auth << endl);
+      LOG(context.prefix << context.qname << ": Removing non internet-classed data received from " << auth << endl);
       skipvec[counter] = true;
       ++skipCount;
       continue;
@@ -4620,7 +4620,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
 
     // Disallow QType ANY in responses
     if (rec->d_type == QType::ANY) {
-      LOG(context.prefix << qname << ": Removing 'ANY'-typed data received from " << auth << endl);
+      LOG(context.prefix << context.qname << ": Removing 'ANY'-typed data received from " << auth << endl);
       skipvec[counter] = true;
       ++skipCount;
       continue;
@@ -4628,7 +4628,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
 
     // Disallow any name not part of auth requested (i.e. disallow x.y.z if asking a NS authoritative for x.w.z)
     if (!rec->d_name.isPartOf(auth)) {
-      LOG(context.prefix << qname << ": Removing record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << endl);
+      LOG(context.prefix << context.qname << ": Removing record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << endl);
       skipvec[counter] = true;
       ++skipCount;
       continue;
@@ -4637,7 +4637,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     if (rec->d_type == QType::NSEC) {
       if (auto nsecRecord = getRR<NSECRecordContent>(*rec); nsecRecord != nullptr) {
         if (!nsecRecord->d_next.isPartOf(auth)) {
-          LOG(context.prefix << qname << ": Removing NSEC record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << " whose next name does belong to a different zone" << endl);
+          LOG(context.prefix << context.qname << ": Removing NSEC record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << " whose next name does belong to a different zone" << endl);
           skipvec[counter] = true;
           ++skipCount;
           continue;
@@ -4648,8 +4648,8 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     // Disallow QType DNAME in non-answer section or containing an answer that is not a parent of or equal to the question name
     // i.e. disallowed bar.example.com. DNAME bar.example.net. when asking foo.example.com
     // But allow it when asking for foo.bar.example.com.
-    if (rec->d_type == QType::DNAME && (rec->d_place != DNSResourceRecord::ANSWER || !qname.isPartOf(rec->d_name))) {
-      LOG(context.prefix << qname << ": Removing invalid DNAME record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << endl);
+    if (rec->d_type == QType::DNAME && (rec->d_place != DNSResourceRecord::ANSWER || !context.qname.isPartOf(rec->d_name))) {
+      LOG(context.prefix << context.qname << ": Removing invalid DNAME record '" << rec->toString() << "' in the " << DNSResourceRecord::placeString(rec->d_place) << " section received from " << auth << endl);
       skipvec[counter] = true;
       ++skipCount;
       continue;
@@ -4658,23 +4658,23 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     /* dealing with the records in answer */
     if (rec->d_place == DNSResourceRecord::ANSWER) {
       if (!(lwr.d_aabit || wasForwardRecurse)) {
-        if (qname != rec->d_name) {
-          LOG(context.prefix << qname << ": Removing record '" << rec->toString() << "' in the ANSWER section without the AA bit set received from " << auth << endl);
+        if (context.qname != rec->d_name) {
+          LOG(context.prefix << context.qname << ": Removing record '" << rec->toString() << "' in the ANSWER section without the AA bit set received from " << auth << endl);
           skipvec[counter] = true;
           ++skipCount;
           continue;
         }
       }
       // Disallow answer records not answering the QType requested. ANY, CNAME, DNAME, RRSIG complicate matters here
-      if (qtype != QType::ANY && rec->d_type != qtype.getCode() && !isRedirection(rec->d_type) && rec->d_type != QType::RRSIG) {
-        LOG(context.prefix << qname << ": Removing irrelevant record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
+      if (context.qtype != QType::ANY && rec->d_type != context.qtype.getCode() && !isRedirection(rec->d_type) && rec->d_type != QType::RRSIG) {
+        LOG(context.prefix << context.qname << ": Removing irrelevant record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
       }
 
       if (lwr.d_rcode != RCode::NoError && !isRedirection(rec->d_type) && rec->d_type != QType::RRSIG) {
-        LOG(context.prefix << qname << ": Removing irrelevant record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing irrelevant record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
@@ -4689,7 +4689,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
         if (auto cnametarget = getRR<CNAMERecordContent>(*rec); cnametarget != nullptr) {
           cnameChain.emplace(rec->d_name, cnametarget->getTarget());
         }
-        cnameSeen = cnameSeen || qname == rec->d_name;
+        cnameSeen = cnameSeen || context.qname == rec->d_name;
       }
       else if (rec->d_type == QType::DNAME) {
         // We have checked the DNAME rec->d_name above, the actual answer will be synthesized in a later step
@@ -4703,18 +4703,18 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     // Only allow NS, DS, SOA, RRSIG, NSEC, NSEC3 in AUTHORITY section
     else if (rec->d_place == DNSResourceRecord::AUTHORITY) {
       if (rec->d_type != QType::NS && rec->d_type != QType::DS && rec->d_type != QType::SOA && rec->d_type != QType::RRSIG && rec->d_type != QType::NSEC && rec->d_type != QType::NSEC3) {
-        LOG(context.prefix << qname << ": Removing irrelevant record '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing irrelevant record '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
       }
       if (rec->d_type == QType::NS) {
-        if (!rec->d_name.isPartOf(auth) || (rec->d_name == auth && !d_updatingRootNS) || !qname.isPartOf(rec->d_name)) {
+        if (!rec->d_name.isPartOf(auth) || (rec->d_name == auth && !d_updatingRootNS) || !context.qname.isPartOf(rec->d_name)) {
           /*
            * We don't want to pick up irrelevant NS records in AUTHORITY and their associated ADDITIONAL sections.
            * So remove them and don't add them to allowedAdditionals.
            */
-          LOG(context.prefix << qname << ": Removing NS record '" << rec->toString() << "' in the AUTHORITY section of a response received from " << auth << endl);
+          LOG(context.prefix << context.qname << ": Removing NS record '" << rec->toString() << "' in the AUTHORITY section of a response received from " << auth << endl);
           skipvec[counter] = true;
           ++skipCount;
           continue;
@@ -4727,15 +4727,15 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
 
       if (rec->d_type == QType::SOA) {
         // Disallow a SOA record with a name that is not a parent of or equal to the name we asked
-        if (!qname.isPartOf(rec->d_name)) {
-          LOG(context.prefix << qname << ": Removing irrelevant SOA record '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
+        if (!context.qname.isPartOf(rec->d_name)) {
+          LOG(context.prefix << context.qname << ": Removing irrelevant SOA record '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
           skipvec[counter] = true;
           ++skipCount;
           continue;
         }
         // Disallow SOA without AA bit (except for forward with RD=1)
         if (!(lwr.d_aabit || wasForwardRecurse)) {
-          LOG(context.prefix << qname << ": Removing irrelevant record (AA not set) '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
+          LOG(context.prefix << context.qname << ": Removing irrelevant record (AA not set) '" << rec->toString() << "' in the AUTHORITY section received from " << auth << endl);
           skipvec[counter] = true;
           ++skipCount;
           continue;
@@ -4751,7 +4751,7 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     /* dealing with records in additional */
     else if (rec->d_place == DNSResourceRecord::ADDITIONAL) {
       if (rec->d_type != QType::A && rec->d_type != QType::AAAA && rec->d_type != QType::RRSIG) {
-        LOG(context.prefix << qname << ": Removing irrelevant record '" << rec->toString() << "' in the ADDITIONAL section received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing irrelevant record '" << rec->toString() << "' in the ADDITIONAL section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
@@ -4764,17 +4764,17 @@ void SyncRes::sanitizeRecords(Context& context, LWResult& lwr, const DNSName& qn
     acceptDelegation = true;
   }
 
-  processCNAMEChain(lwr, qname, cnameChain, allowedAnswerNames, cnameSeen, rdQuery);
+  processCNAMEChain(lwr, context.qname, cnameChain, allowedAnswerNames, cnameSeen, rdQuery);
 
   determineAnswerType(lwr, haveAnswers);
   if (lwr.d_answerType == LWResult::AnswerType::Unknown) {
-    LOG(context.prefix << qname << ": Unable to determine the type of the answer received from " << auth << "!" << endl);
+    LOG(context.prefix << context.qname << ": Unable to determine the type of the answer received from " << auth << "!" << endl);
   }
 
-  sanitizeRecordsPass2(context, lwr, qname, qtype, auth, allowedAnswerNames, allowedAdditionals, cnameSeen, acceptDelegation && !soaInAuth, skipvec, skipCount);
+  sanitizeRecordsPass2(context, lwr, auth, allowedAnswerNames, allowedAdditionals, cnameSeen, acceptDelegation && !soaInAuth, skipvec, skipCount);
 }
 
-void SyncRes::sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount)
+void SyncRes::sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount)
 {
   // Second loop, we know now if the answer was NxDomain or NoData
   unsigned int counter = 0;
@@ -4790,13 +4790,13 @@ void SyncRes::sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSNam
 
     if (rec->d_place == DNSResourceRecord::ANSWER) {
       if (allowedAnswerNames.count(rec->d_name) == 0) {
-        LOG(context.prefix << qname << ": Removing irrelevent record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing irrelevent record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
       }
       // If we have a CNAME, skip answer records for the requested type
-      if (cnameSeen && rec->d_type == qtype && rec->d_name == qname && qtype != QType::CNAME) {
-        LOG(context.prefix << qname << ": Removing answer record in presence of CNAME record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
+      if (cnameSeen && rec->d_type == context.qtype && rec->d_name == context.qname && context.qtype != QType::CNAME) {
+        LOG(context.prefix << context.qname << ": Removing answer record in presence of CNAME record '" << rec->toString() << "' in the ANSWER section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
@@ -4809,7 +4809,7 @@ void SyncRes::sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSNam
          * because they are somewhat easy to insert into a large, fragmented UDP response
          * for an off-path attacker by injecting spoofed UDP fragments. So do not add these to allowedAdditionals.
          */
-        LOG(context.prefix << qname << ": Removing NS record '" << rec->toString() << "' in the AUTHORITY section of a response received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing NS record '" << rec->toString() << "' in the AUTHORITY section of a response received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
@@ -4819,7 +4819,7 @@ void SyncRes::sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSNam
     /* dealing with the records in additional */
     else if (rec->d_place == DNSResourceRecord::ADDITIONAL) {
       if (allowedAdditionals.count(rec->d_name) == 0) {
-        LOG(context.prefix << qname << ": Removing irrelevant record '" << rec->toString() << "' in the ADDITIONAL section received from " << auth << endl);
+        LOG(context.prefix << context.qname << ": Removing irrelevant record '" << rec->toString() << "' in the ADDITIONAL section received from " << auth << endl);
         skipvec[counter] = true;
         ++skipCount;
         continue;
@@ -6118,8 +6118,8 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
 
 bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
 {
-  fixupAnswer(context, lwr, context.qname, context.qtype, auth, wasForwarded, sendRDQuery);
-  sanitizeRecords(context, lwr, context.qname, context.qtype, auth, wasForwarded, sendRDQuery);
+  fixupAnswer(context, lwr, auth, wasForwarded, sendRDQuery);
+  sanitizeRecords(context, lwr, auth, wasForwarded, sendRDQuery);
 
   normalizeTTLs(lwr.d_answerType, lwr.d_records, d_updatingRootNS, ednsmask.has_value(), s_maxcachettl, s_minimumTTL, s_minimumECSTTL, s_maxnegttl);
 
