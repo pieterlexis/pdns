@@ -6116,23 +6116,23 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
   // uh, oh
 }
 
-bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qname, const QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
+bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
 {
-  fixupAnswer(context, lwr, qname, qtype, auth, wasForwarded, sendRDQuery);
-  sanitizeRecords(context, lwr, qname, qtype, auth, wasForwarded, sendRDQuery);
+  fixupAnswer(context, lwr, context.qname, context.qtype, auth, wasForwarded, sendRDQuery);
+  sanitizeRecords(context, lwr, context.qname, context.qtype, auth, wasForwarded, sendRDQuery);
 
   normalizeTTLs(lwr.d_answerType, lwr.d_records, d_updatingRootNS, ednsmask.has_value(), s_maxcachettl, s_minimumTTL, s_minimumECSTTL, s_maxnegttl);
 
-  auto tcache = validateSignatures(context, lwr, qname, qtype, auth, wasForwarded && sendRDQuery);
+  auto tcache = validateSignatures(context, lwr, context.qname, context.qtype, auth, wasForwarded && sendRDQuery);
   // will also update the negative cache
-  checkDenialOfExistence(context, lwr, qname, qtype, auth, tcache);
+  checkDenialOfExistence(context, lwr, context.qname, context.qtype, auth, tcache);
 
-  *rcode = updateCacheFromRecords(context, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
+  *rcode = updateCacheFromRecords(context, lwr, context.qname, context.qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
   if (*rcode != RCode::NoError) {
     return true;
   }
 
-  LOG(context.prefix << qname << ": Determining status after receiving this packet" << endl);
+  LOG(context.prefix << context.qname << ": Determining status after receiving this packet" << endl);
 
   set<DNSName> nsset;
   bool realreferral = false;
@@ -6140,7 +6140,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
   DNSName newauth;
   DNSName newtarget;
 
-  bool done = processRecords(context, qname, qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode);
+  bool done = processRecords(context, context.qname, context.qtype, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode);
 
   // If we both have a CNAME and an answer, let the CNAME take precedence. This *should* not happen
   // (because CNAMEs cannot co-exist with other records), but reality says otherwise. Other
@@ -6148,18 +6148,18 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
   // the records received from the auth when sanitizing, so `done' should not be set when a CNAME is
   // present.
   if (done) {
-    LOG(context.prefix << qname << ": Status=got results, this level of recursion done" << endl);
-    LOG(context.prefix << qname << ": Validation status is " << context.state << endl);
+    LOG(context.prefix << context.qname << ": Status=got results, this level of recursion done" << endl);
+    LOG(context.prefix << context.qname << ": Validation status is " << context.state << endl);
     return true;
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(context, qname, newtarget, qtype.getCode(), ret, *rcode, lwr.d_records);
+    handleNewTarget(context, context.qname, newtarget, context.qtype.getCode(), ret, *rcode, lwr.d_records);
     return true;
   }
 
   if (lwr.d_rcode == RCode::NXDomain) {
-    LOG(context.prefix << qname << ": Status=NXDOMAIN, we are done " << (negindic ? "(have negative SOA)" : "") << endl);
+    LOG(context.prefix << context.qname << ": Status=NXDOMAIN, we are done " << (negindic ? "(have negative SOA)" : "") << endl);
 
     if (d_doDNSSEC) {
       addNXNSECS(ret, lwr.d_records);
@@ -6170,7 +6170,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
   }
 
   if (nsset.empty() && lwr.d_rcode == 0 && (negindic || lwr.d_aabit || sendRDQuery)) {
-    LOG(context.prefix << qname << ": Status=noerror, other types may exist, but we are done " << (negindic ? "(have negative SOA) " : "") << (lwr.d_aabit ? "(have aa bit) " : "") << endl);
+    LOG(context.prefix << context.qname << ": Status=noerror, other types may exist, but we are done " << (negindic ? "(have negative SOA) " : "") << (lwr.d_aabit ? "(have aa bit) " : "") << endl);
 
     if (d_doDNSSEC) {
       addNXNSECS(ret, lwr.d_records);
@@ -6181,7 +6181,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
   }
 
   if (realreferral) {
-    LOG(context.prefix << qname << ": Status=did not resolve, got " << (unsigned int)nsset.size() << " NS, ");
+    LOG(context.prefix << context.qname << ": Status=did not resolve, got " << (unsigned int)nsset.size() << " NS, ");
 
     nameservers.clear();
     for (auto const& nameserver : nsset) {
@@ -6190,7 +6190,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
         if (match) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           if (d_appliedPolicy.d_kind != DNSFilterEngine::PolicyKind::NoAction) { // client query needs an RPZ response
-            if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, qname, qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
+            if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, context.qname, context.qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
               /* reset to no match */
               d_appliedPolicy = DNSFilterEngine::Policy();
             }
@@ -6205,7 +6205,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, const DNSName& qnam
     }
     LOG("looping to them" << endl);
     if (s_maxnsperresolve > 0 && nameservers.size() > s_maxnsperresolve) {
-      LOG(context.prefix << qname << "Reducing number of NS we are willing to consider to " << s_maxnsperresolve << endl);
+      LOG(context.prefix << context.qname << "Reducing number of NS we are willing to consider to " << s_maxnsperresolve << endl);
       NsSet selected;
       std::sample(nameservers.cbegin(), nameservers.cend(), std::inserter(selected, selected.begin()), s_maxnsperresolve, pdns::dns_random_engine());
       nameservers = std::move(selected);
@@ -6320,7 +6320,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         lwr.d_aabit = true;
 
         /* we have received an answer, are we done ? */
-        bool done = processAnswer(context, lwr, context.qname, context.qtype, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
+        bool done = processAnswer(context, lwr, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
         if (done) {
           return rcode;
         }
@@ -6447,7 +6447,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           s_nsSpeeds.lock()->find_or_enter(tns->first.empty() ? DNSName(remoteIP->toStringWithPort()) : tns->first, d_now).submit(*remoteIP, static_cast<int>(lwr.d_usec), d_now);
 
           /* we have received an answer, are we done ? */
-          bool done = processAnswer(context, lwr, context.qname, context.qtype, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
+          bool done = processAnswer(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
           if (done) {
             return rcode;
           }
