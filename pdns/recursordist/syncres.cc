@@ -2076,7 +2076,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       subdomain = getBestNSNamesFromCache(context, subdomain, context.qtype, nsset, &flawedNSSet, beenthere); //  pass beenthere to both occasions
     }
 
-    res = doResolveAt(context, nsset, subdomain, flawedNSSet, context.qname, context.qtype, ret, beenthere, stopAtDelegation, nullptr);
+    res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, beenthere, stopAtDelegation, nullptr);
 
     if (res == -1 && s_save_parent_ns_set) {
       // It did not work out, lets check if we have a saved parent NS set
@@ -2096,7 +2096,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       }
       if (!fallBack.empty()) {
         LOG(context.prefix << context.qname << ": Failure, but we have a saved parent NS set, trying that one" << endl);
-        res = doResolveAt(context, nsset, subdomain, flawedNSSet, context.qname, context.qtype, ret, beenthere, stopAtDelegation, &fallBack);
+        res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, beenthere, stopAtDelegation, &fallBack);
         if (res == 0) {
           // It did work out
           s_savedParentNSSet.lock()->inc(subdomain);
@@ -6230,17 +6230,17 @@ bool SyncRes::doDoTtoAuth(const DNSName& nameServer)
  *  rcode otherwise
  */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, const DNSName& qname, const QType qtype,
+int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet,
                          vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
                          map<DNSName, vector<ComboAddress>>* fallBack)
 {
   auto luaconfsLocal = g_luaconfs.getLocal();
 
-  LOG(context.prefix << qname << ": Cache consultations done, have " << (unsigned int)nameservers.size() << " NS to contact");
+  LOG(context.prefix << context.qname << ": Cache consultations done, have " << (unsigned int)nameservers.size() << " NS to contact");
 
   if (nameserversBlockedByRPZ(luaconfsLocal->dfe, nameservers)) {
     /* RPZ hit */
-    if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, qname, qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
+    if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, context.qname, context.qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
       /* reset to no match */
       d_appliedPolicy = DNSFilterEngine::Policy();
     }
@@ -6253,7 +6253,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
 
   unsigned int addressQueriesForNS = 0;
   for (;;) { // we may get more specific nameservers
-    auto rnameservers = shuffleInSpeedOrder(context, qname, nameservers);
+    auto rnameservers = shuffleInSpeedOrder(context, context.qname, nameservers);
 
     // We allow s_maxnsaddressqperq (default 10) queries with empty responses when resolving NS names.
     // If a zone publishes many (more than s_maxnsaddressqperq) NS records, we allow less.
@@ -6270,18 +6270,18 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
     std::set<ComboAddress> visitedAddresses;
     for (auto tns = rnameservers.cbegin();; ++tns) {
       if (addressQueriesForNS >= nsLimit) {
-        throw ImmediateServFailException(std::to_string(nsLimit) + " (outgoing.max_ns_address_qperq) or more queries with empty results for NS addresses sent resolving " + qname.toLogString());
+        throw ImmediateServFailException(std::to_string(nsLimit) + " (outgoing.max_ns_address_qperq) or more queries with empty results for NS addresses sent resolving " + context.qname.toLogString());
       }
       if (s_maxnsperresolve > 0 && visitedAddresses.size() > 2 * s_maxnsperresolve) {
-        throw ImmediateServFailException("More than " + std::to_string(2 * s_maxnsperresolve) + " (2 * outgoing.max_ns_per_resolve) identical queries sent to auth IPs sent resolving " + qname.toLogString());
+        throw ImmediateServFailException("More than " + std::to_string(2 * s_maxnsperresolve) + " (2 * outgoing.max_ns_per_resolve) identical queries sent to auth IPs sent resolving " + context.qname.toLogString());
       }
       if (tns == rnameservers.cend()) {
-        LOG(context.prefix << qname << ": Failed to resolve via any of the " << (unsigned int)rnameservers.size() << " offered NS at level '" << auth << "'" << endl);
+        LOG(context.prefix << context.qname << ": Failed to resolve via any of the " << (unsigned int)rnameservers.size() << " offered NS at level '" << auth << "'" << endl);
         if (s_addExtendedResolutionDNSErrors) {
           context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::NoReachableAuthority), "delegation " + auth.toLogString()};
         }
         if (!auth.isRoot() && flawedNSSet) {
-          LOG(context.prefix << qname << ": Ageing nameservers for level '" << auth << "', next query might succeed" << endl);
+          LOG(context.prefix << context.qname << ": Ageing nameservers for level '" << auth << "', next query might succeed" << endl);
           if (g_recCache->doAgeCache(d_now.tv_sec, auth, QType::NS, 10)) {
             t_Counters.at(rec::Counter::nsSetInvalidations)++;
           }
@@ -6291,10 +6291,10 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
 
       bool cacheOnly = false;
       // this line needs to identify the 'self-resolving' behaviour
-      if (qname == tns->first && (qtype.getCode() == QType::A || qtype.getCode() == QType::AAAA)) {
+      if (context.qname == tns->first && (context.qtype.getCode() == QType::A || context.qtype.getCode() == QType::AAAA)) {
         /* we might have a glue entry in cache so let's try this NS
            but only if we have enough in the cache to know how to reach it */
-        LOG(context.prefix << qname << ": Using NS to resolve itself, but only using what we have in cache (" << (1 + tns - rnameservers.cbegin()) << "/" << rnameservers.size() << ")" << endl);
+        LOG(context.prefix << context.qname << ": Using NS to resolve itself, but only using what we have in cache (" << (1 + tns - rnameservers.cbegin()) << "/" << rnameservers.size() << ")" << endl);
         cacheOnly = true;
       }
 
@@ -6311,16 +6311,16 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
 
       if (tns->first.empty() && !wasForwarded) {
         static ComboAddress const s_oobRemote("255.255.255.255");
-        LOG(context.prefix << qname << ": Domain is out-of-band" << endl);
+        LOG(context.prefix << context.qname << ": Domain is out-of-band" << endl);
         /* setting state to indeterminate since validation is disabled for local auth zone,
            and Insecure would be misleading. */
         context.state = vState::Indeterminate;
-        d_wasOutOfBand = doOOBResolve(context, qname, qtype, lwr.d_records, lwr.d_rcode);
+        d_wasOutOfBand = doOOBResolve(context, context.qname, context.qtype, lwr.d_records, lwr.d_rcode);
         lwr.d_tcbit = false;
         lwr.d_aabit = true;
 
         /* we have received an answer, are we done ? */
-        bool done = processAnswer(context, lwr, qname, qtype, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
+        bool done = processAnswer(context, lwr, context.qname, context.qtype, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
         if (done) {
           return rcode;
         }
@@ -6339,16 +6339,16 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
         }
         if (remoteIPs.empty()) {
-          remoteIPs = retrieveAddressesForNS(context, qname, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
+          remoteIPs = retrieveAddressesForNS(context, context.qname, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
         }
 
         if (remoteIPs.empty()) {
-          LOG(context.prefix << qname << ": Failed to get IP for NS " << tns->first << ", trying next if available" << endl);
+          LOG(context.prefix << context.qname << ": Failed to get IP for NS " << tns->first << ", trying next if available" << endl);
           flawedNSSet = true;
           continue;
         }
         bool hitPolicy{false};
-        LOG(context.prefix << qname << ": Resolved '" << auth << "' NS " << tns->first << " to: ");
+        LOG(context.prefix << context.qname << ": Resolved '" << auth << "' NS " << tns->first << " to: ");
         for (remoteIP = remoteIPs.begin(); remoteIP != remoteIPs.end(); ++remoteIP) {
           if (remoteIP != remoteIPs.begin()) {
             LOG(", ");
@@ -6361,7 +6361,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         LOG(endl);
         if (hitPolicy) { // implies d_wantsRPZ
           /* RPZ hit */
-          if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, qname, qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
+          if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, context.qname, context.qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
             /* reset to no match */
             d_appliedPolicy = DNSFilterEngine::Policy();
           }
@@ -6373,14 +6373,14 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         for (remoteIP = remoteIPs.begin(); remoteIP != remoteIPs.end(); ++remoteIP) {
           auto inserted = visitedAddresses.insert(*remoteIP).second;
           if (!wasForwarded && !inserted) {
-            LOG(context.prefix << qname << ": Already visited " << remoteIP->toStringWithPort() << ", asking '" << qname << "|" << qtype << "'; skipping" << endl);
+            LOG(context.prefix << context.qname << ": Already visited " << remoteIP->toStringWithPort() << ", asking '" << context.qname << "|" << context.qtype << "'; skipping" << endl);
             continue;
           }
-          LOG(context.prefix << qname << ": Trying IP " << remoteIP->toStringWithPort() << ", asking '" << qname << "|" << qtype << "'" << endl);
+          LOG(context.prefix << context.qname << ": Trying IP " << remoteIP->toStringWithPort() << ", asking '" << context.qname << "|" << context.qtype << "'" << endl);
 
-          if (throttledOrBlocked(context, *remoteIP, qname, qtype, pierceDontQuery)) {
+          if (throttledOrBlocked(context, *remoteIP, context.qname, context.qtype, pierceDontQuery)) {
             // As d_throttledqueries might be increased, check the max-qperq condition
-            checkMaxQperQ(qname);
+            checkMaxQperQ(context.qname);
             continue;
           }
 
@@ -6396,22 +6396,22 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           if (SyncRes::s_dot_to_port_853 && remoteIP->getPort() == 853) {
             doDoT = true;
           }
-          bool forceTCP = doDoT || (qtype == QType::ANY && s_outAnyToTcp);
+          bool forceTCP = doDoT || (context.qtype == QType::ANY && s_outAnyToTcp);
 
           if (!doDoT && s_max_busy_dot_probes > 0) {
             submitTryDotTask(*remoteIP, auth, tns->first, d_now.tv_sec);
           }
           bool overTCP = false;
           if (!forceTCP) {
-            gotAnswer = doResolveAtThisIP(context, qname, qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
+            gotAnswer = doResolveAtThisIP(context, context.qname, context.qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
                                           tns->first, *remoteIP, false, false, truncated, spoofed, context.extendedError);
           }
           if (spoofed) {
-            LOG(context.prefix << qname << ": potentially spoofed, retrying over TCP" << endl);
+            LOG(context.prefix << context.qname << ": potentially spoofed, retrying over TCP" << endl);
           }
           if (forceTCP || (spoofed || (gotAnswer && truncated))) {
             /* retry, over TCP this time */
-            gotAnswer = doResolveAtThisIP(context, qname, qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
+            gotAnswer = doResolveAtThisIP(context, context.qname, context.qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
                                           tns->first, *remoteIP, true, doDoT, truncated, spoofed, context.extendedError);
             overTCP = true;
           }
@@ -6429,10 +6429,10 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
             continue;
           }
 
-          LOG(context.prefix << qname << ": Got " << (unsigned int)lwr.d_records.size() << " answers from " << tns->first << " (" << remoteIP->toString() << "), rcode=" << lwr.d_rcode << " (" << RCode::to_s(lwr.d_rcode) << "), aa=" << lwr.d_aabit << ", in " << lwr.d_usec / 1000 << "ms" << endl);
+          LOG(context.prefix << context.qname << ": Got " << (unsigned int)lwr.d_records.size() << " answers from " << tns->first << " (" << remoteIP->toString() << "), rcode=" << lwr.d_rcode << " (" << RCode::to_s(lwr.d_rcode) << "), aa=" << lwr.d_aabit << ", in " << lwr.d_usec / 1000 << "ms" << endl);
 
           for (const auto& rec : lwr.d_records) {
-            LOG(context.prefix << qname << ": - '" << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << "|" << rec.getContent()->getZoneRepresentation() << "' ttl=" << rec.d_ttl << ", place=" << (int)rec.d_place << endl);
+            LOG(context.prefix << context.qname << ": - '" << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << "|" << rec.getContent()->getZoneRepresentation() << "' ttl=" << rec.d_ttl << ", place=" << (int)rec.d_place << endl);
           }
 
           if (doDoT && s_max_busy_dot_probes > 0) {
@@ -6447,7 +6447,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           s_nsSpeeds.lock()->find_or_enter(tns->first.empty() ? DNSName(remoteIP->toStringWithPort()) : tns->first, d_now).submit(*remoteIP, static_cast<int>(lwr.d_usec), d_now);
 
           /* we have received an answer, are we done ? */
-          bool done = processAnswer(context, lwr, qname, qtype, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
+          bool done = processAnswer(context, lwr, context.qname, context.qtype, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
           if (done) {
             return rcode;
           }
@@ -6460,7 +6460,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
           /* was lame */
           if (!shouldNotThrottle(&tns->first, &*remoteIP)) {
-            doThrottle(d_now.tv_sec, *remoteIP, qname, qtype, 60, 100, Throttle::Reason::Lame);
+            doThrottle(d_now.tv_sec, *remoteIP, context.qname, context.qtype, 60, 100, Throttle::Reason::Lame);
           }
         }
 
