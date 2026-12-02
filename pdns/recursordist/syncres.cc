@@ -5580,9 +5580,9 @@ static void countDoTFailure(ComboAddress address, time_t now)
   }
 }
 
-bool SyncRes::tryDoT(Context& context, const DNSName& qname, const QType qtype, const DNSName& nsName, ComboAddress address, time_t now)
+bool SyncRes::tryDoT(Context& context, const DNSName& nsName, ComboAddress address, time_t now)
 {
-  auto log = g_slog->withName("taskq")->withValues("method", Logging::Loggable("tryDoT"), "name", Logging::Loggable(qname), "qtype", Logging::Loggable(QType(qtype).toString()), "ip", Logging::Loggable(address));
+  auto log = g_slog->withName("taskq")->withValues("method", Logging::Loggable("tryDoT"), "name", Logging::Loggable(context.qname), "qtype", Logging::Loggable(QType(context.qtype).toString()), "ip", Logging::Loggable(address));
 
   auto logHelper1 = [&log](const string& ename) {
     log->info(Logr::Debug, "Failed to probe DoT records, got an exception", "exception", Logging::Loggable(ename));
@@ -5599,7 +5599,7 @@ bool SyncRes::tryDoT(Context& context, const DNSName& qname, const QType qtype, 
   bool isOK = false;
   try {
     std::optional<EDNSExtendedError> extendedError;
-    doResolveAtThisIP(context, qname, qtype, lwr, netmask, qname, false, false, nsName, address, true, true, truncated, spoofed, extendedError, true);
+    doResolveAtThisIP(context, lwr, netmask, context.qname, false, false, nsName, address, true, true, truncated, spoofed, extendedError, true);
     // Any answer (including REFUSED) means that DoT works
     isOK = lwr.d_validpacket;
   }
@@ -5689,37 +5689,37 @@ void SyncRes::checkTotalTime(const DNSName& qname, QType qtype, std::optional<ED
   }
 }
 
-bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QType qtype, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool const sendRDQuery, const bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle)
+bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool const sendRDQuery, const bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle)
 {
-  checkTotalTime(qname, qtype, extendedError);
+  checkTotalTime(context.qname, context.qtype, extendedError);
 
   bool chained = false;
   LWResult::Result resolveret = LWResult::Result::Success;
   int preOutQueryRet = RCode::NoError;
 
-  if (d_pdl && d_pdl->preoutquery(remoteIP, d_requestor, qname, qtype, doTCP, lwr.d_records, preOutQueryRet, d_eventTrace, timeval{0, 0})) {
-    LOG(context.prefix << qname << ": Query handled by Lua" << endl);
+  if (d_pdl && d_pdl->preoutquery(remoteIP, d_requestor, context.qname, context.qtype, doTCP, lwr.d_records, preOutQueryRet, d_eventTrace, timeval{0, 0})) {
+    LOG(context.prefix << context.qname << ": Query handled by Lua" << endl);
   }
   else {
-    ednsmask = getEDNSSubnetMask(qname, remoteIP);
+    ednsmask = getEDNSSubnetMask(context.qname, remoteIP);
     if (ednsmask) {
-      LOG(context.prefix << qname << ": Adding EDNS Client Subnet Mask " << ednsmask->toString() << " to query" << endl);
+      LOG(context.prefix << context.qname << ": Adding EDNS Client Subnet Mask " << ednsmask->toString() << " to query" << endl);
       s_ecsqueries++;
     }
-    auto match = d_eventTrace.add(RecEventTrace::AuthRequest, qname.toLogString(), true, 0);
+    auto match = d_eventTrace.add(RecEventTrace::AuthRequest, context.qname.toLogString(), true, 0);
     d_eventTrace.setValueName(match, "query.qname");
-    d_eventTrace.addExtraValues(match, {{"query.qtype", qtype.toString()}, {"auth.address", remoteIP.toStringWithPortExcept(53)}, {"auth.nsname", nsName.toLogString()}});
-    updateQueryCounts(context, qname, remoteIP, doTCP, doDoT);
-    resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, qname, auth, qtype.getCode(),
+    d_eventTrace.addExtraValues(match, {{"query.qtype", context.qtype.toString()}, {"auth.address", remoteIP.toStringWithPortExcept(53)}, {"auth.nsname", nsName.toLogString()}});
+    updateQueryCounts(context, context.qname, remoteIP, doTCP, doDoT);
+    resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, context.qname, auth, context.qtype.getCode(),
                                      doTCP, sendRDQuery, &d_now, ednsmask, &lwr, &chained, nsName); // <- we go out on the wire!
     d_eventTrace.add(RecEventTrace::AuthRequest, static_cast<int64_t>(lwr.d_rcode), false, match);
-    ednsStats(context, ednsmask, qname);
+    ednsStats(context, ednsmask, context.qname);
     if (resolveret == LWResult::Result::ECSMissing) {
       ednsmask = std::nullopt;
-      LOG(context.prefix << qname << ": Answer has no ECS, trying again without EDNS Client Subnet Mask" << endl);
-      updateQueryCounts(context, qname, remoteIP, doTCP, doDoT);
-      match = d_eventTrace.add(RecEventTrace::AuthRequest, qname.toLogString() + '/' + qtype.toString(), true, 0);
-      resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, qname, auth, qtype.getCode(),
+      LOG(context.prefix << context.qname << ": Answer has no ECS, trying again without EDNS Client Subnet Mask" << endl);
+      updateQueryCounts(context, context.qname, remoteIP, doTCP, doDoT);
+      match = d_eventTrace.add(RecEventTrace::AuthRequest, context.qname.toLogString() + '/' + context.qtype.toString(), true, 0);
+      resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, context.qname, auth, context.qtype.getCode(),
                                        doTCP, sendRDQuery, &d_now, ednsmask, &lwr, &chained, nsName); // <- we go out on the wire!
       d_eventTrace.add(RecEventTrace::AuthRequest, static_cast<int64_t>(lwr.d_rcode), false, match);
     }
@@ -5731,7 +5731,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
   }
 
   d_bytesReceived += lwr.d_bytesReceived;
-  checkMaxQperQ(qname);
+  checkMaxQperQ(context.qname);
 
   d_totUsec += lwr.d_usec;
 
@@ -5753,17 +5753,17 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
     /* Error while resolving */
     switch (resolveret) {
     case LWResult::Result::Timeout:
-      LOG(context.prefix << qname << ": Timeout resolving after " << lwr.d_usec / 1000.0 << " ms " << (doTCP ? "over TCP" : "") << endl);
+      LOG(context.prefix << context.qname << ": Timeout resolving after " << lwr.d_usec / 1000.0 << " ms " << (doTCP ? "over TCP" : "") << endl);
       incTimeoutStats(remoteIP);
       break;
     case LWResult::Result::OSLimitError:
       /* OS resource limit reached */
-      LOG(context.prefix << qname << ": Hit a local resource limit resolving" << (doTCP ? " over TCP" : "") << ", probable error: " << stringerror() << endl);
+      LOG(context.prefix << context.qname << ": Hit a local resource limit resolving" << (doTCP ? " over TCP" : "") << ", probable error: " << stringerror() << endl);
       t_Counters.at(rec::Counter::resourceLimits)++;
       break;
     case LWResult::Result::ChainLimitError:
       /* Chain resource limit reached */
-      LOG(context.prefix << qname << ": Hit a chain limit resolving" << (doTCP ? " over TCP" : ""));
+      LOG(context.prefix << context.qname << ": Hit a chain limit resolving" << (doTCP ? " over TCP" : ""));
       t_Counters.at(rec::Counter::chainLimits)++;
       break;
     default:
@@ -5771,7 +5771,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
       t_Counters.at(rec::Counter::unreachables)++;
       d_unreachables++;
       // XXX questionable use of errno
-      LOG(context.prefix << qname << ": Error resolving from " << remoteIP.toString() << (doTCP ? " over TCP" : "") << ", possible error: " << stringerror() << endl);
+      LOG(context.prefix << context.qname << ": Error resolving from " << remoteIP.toString() << (doTCP ? " over TCP" : "") << ", possible error: " << stringerror() << endl);
       break;
     }
 
@@ -5788,13 +5788,13 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
 
       // make sure we don't throttle the root
       if (s_serverdownmaxfails > 0 && auth != g_rootdnsname && s_fails.lock()->incr(remoteIP, d_now) >= s_serverdownmaxfails) {
-        LOG(context.prefix << qname << ": Max fails reached resolving on " << remoteIP.toString() << ". Going full throttle for " << s_serverdownthrottletime << " seconds" << endl);
+        LOG(context.prefix << context.qname << ": Max fails reached resolving on " << remoteIP.toString() << ". Going full throttle for " << s_serverdownthrottletime << " seconds" << endl);
         // mark server as down
         doThrottle(d_now.tv_sec, remoteIP, s_serverdownthrottletime, 10000, Throttle::Reason::ServerDown);
       }
       else if (resolveret == LWResult::Result::PermanentError) {
         // unreachable, 1 minute or 100 queries
-        doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 60, 100, Throttle::Reason::PermanentError);
+        doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 60, 100, Throttle::Reason::PermanentError);
       }
       else {
         // If the actual response time was more than 80% of the default timeout, we throttle. On a
@@ -5802,7 +5802,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
         // such a shortened timeout.
         if (responseUsec > g_networkTimeoutMsec * 800) {
           // timeout, 10 seconds or 5 queries
-          doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 10, 5, Throttle::Reason::Timeout);
+          doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 10, 5, Throttle::Reason::Timeout);
         }
       }
     }
@@ -5811,7 +5811,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
   }
 
   if (!lwr.d_validpacket) {
-    LOG(context.prefix << qname << ": " << nsName << " (" << remoteIP.toString() << ") returned a packet we could not parse over " << (doTCP ? "TCP" : "UDP") << ", trying sibling IP or NS" << endl);
+    LOG(context.prefix << context.qname << ": " << nsName << " (" << remoteIP.toString() << ") returned a packet we could not parse over " << (doTCP ? "TCP" : "UDP") << ", trying sibling IP or NS" << endl);
     if (!chained && !dontThrottle) {
 
       // let's make sure we prefer a different server for some time, if there is one available
@@ -5819,17 +5819,17 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
 
       if (doTCP) {
         // we can be more heavy-handed over TCP
-        doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 60, 10, Throttle::Reason::ParseError);
+        doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 60, 10, Throttle::Reason::ParseError);
       }
       else {
-        doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 10, 2, Throttle::Reason::ParseError);
+        doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 10, 2, Throttle::Reason::ParseError);
       }
     }
     return false;
   }
   /* we got an answer */
   if (lwr.d_rcode != RCode::NoError && lwr.d_rcode != RCode::NXDomain) {
-    LOG(context.prefix << qname << ": " << nsName << " (" << remoteIP.toString() << ") returned a " << RCode::to_s(lwr.d_rcode) << ", trying sibling IP or NS" << endl);
+    LOG(context.prefix << context.qname << ": " << nsName << " (" << remoteIP.toString() << ") returned a " << RCode::to_s(lwr.d_rcode) << ", trying sibling IP or NS" << endl);
     if (!chained && !dontThrottle) {
       if (wasForwarded && lwr.d_rcode == RCode::ServFail) {
         // rather than throttling what could be the only server we have for this destination, let's make sure we try a different one if there is one available
@@ -5850,7 +5850,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
           reason = Throttle::Reason::RCodeOther;
           break;
         }
-        doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 60, 3, reason);
+        doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 60, 3, reason);
       }
     }
     return false;
@@ -5861,20 +5861,20 @@ bool SyncRes::doResolveAtThisIP(Context& context, const DNSName& qname, const QT
     s_fails.lock()->clear(remoteIP);
   }
   // Clear all throttles for this IP, both general and specific throttles for qname-qtype
-  unThrottle(remoteIP, qname, qtype);
+  unThrottle(remoteIP, context.qname, context.qtype);
 
   if (lwr.d_tcbit) {
     truncated = true;
 
     if (doTCP) {
-      LOG(context.prefix << qname << ": Truncated bit set, over TCP?" << endl);
+      LOG(context.prefix << context.qname << ": Truncated bit set, over TCP?" << endl);
       if (!dontThrottle) {
         /* let's treat that as a ServFail answer from this server */
-        doThrottle(d_now.tv_sec, remoteIP, qname, qtype, 60, 3, Throttle::Reason::TCPTruncate);
+        doThrottle(d_now.tv_sec, remoteIP, context.qname, context.qtype, 60, 3, Throttle::Reason::TCPTruncate);
       }
       return false;
     }
-    LOG(context.prefix << qname << ": Truncated bit set, over UDP" << endl);
+    LOG(context.prefix << context.qname << ": Truncated bit set, over UDP" << endl);
 
     return true;
   }
@@ -6403,7 +6403,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
           bool overTCP = false;
           if (!forceTCP) {
-            gotAnswer = doResolveAtThisIP(context, context.qname, context.qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
+            gotAnswer = doResolveAtThisIP(context, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
                                           tns->first, *remoteIP, false, false, truncated, spoofed, context.extendedError);
           }
           if (spoofed) {
@@ -6411,7 +6411,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
           if (forceTCP || (spoofed || (gotAnswer && truncated))) {
             /* retry, over TCP this time */
-            gotAnswer = doResolveAtThisIP(context, context.qname, context.qtype, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
+            gotAnswer = doResolveAtThisIP(context, lwr, ednsmask, auth, sendRDQuery, wasForwarded,
                                           tns->first, *remoteIP, true, doDoT, truncated, spoofed, context.extendedError);
             overTCP = true;
           }

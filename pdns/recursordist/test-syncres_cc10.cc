@@ -2349,7 +2349,9 @@ static void runDoTProbes(std::unique_ptr<SyncRes>& resolver)
   while (getTaskSize() > 0) {
     auto task = taskQueuePop();
     SyncRes::Context context;
-    resolver->tryDoT(context, task.d_qname, QType(task.d_qtype), task.d_nsname, task.d_ip, resolver->getNow().tv_sec);
+    context.qname = task.d_qname;
+    context.qtype = task.d_qtype;
+    resolver->tryDoT(context, task.d_nsname, task.d_ip, resolver->getNow().tv_sec);
   }
 }
 

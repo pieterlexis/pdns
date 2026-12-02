@@ -343,7 +343,7 @@ public:
   explicit SyncRes(const struct timeval& now);
 
   int beginResolve(const DNSName& qname, QType qtype, QClass qclass, vector<DNSRecord>& ret, unsigned int depth = 0);
-  bool tryDoT(Context& context, const DNSName& qname, QType qtype, const DNSName& nsName, ComboAddress address, time_t);
+  bool tryDoT(Context& context, const DNSName& nsName, ComboAddress address, time_t);
 
   void setId(int threadid)
   {
@@ -714,7 +714,7 @@ private:
   void ednsStats(Context& context, std::optional<Netmask>& ednsmask, const DNSName& qname);
   void incTimeoutStats(const ComboAddress& remoteIP);
   void checkTotalTime(const DNSName& qname, QType qtype, std::optional<EDNSExtendedError>& extendedError) const;
-  bool doResolveAtThisIP(Context& context, const DNSName& qname, QType qtype, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
+  bool doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
   bool processAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
   int doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
