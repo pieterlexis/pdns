@@ -706,14 +706,14 @@ private:
   void addAdditionals(Context& context, QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned int additionaldepth, bool& additionalsNotInCache);
   bool addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret);
 
-  void updateQueryCounts(Context& context, const DNSName& qname, const ComboAddress& address, bool doTCP, bool doDoT);
+  void updateQueryCounts(Context& context, const ComboAddress& address, bool doTCP, bool doDoT);
   static bool doDoTtoAuth(const DNSName& nameServer);
   int doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, vector<DNSRecord>& ret,
                   set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
                   std::map<DNSName, std::vector<ComboAddress>>* fallback);
-  void ednsStats(Context& context, std::optional<Netmask>& ednsmask, const DNSName& qname);
+  void ednsStats(Context& context, std::optional<Netmask>& ednsmask);
   void incTimeoutStats(const ComboAddress& remoteIP);
-  void checkTotalTime(const DNSName& qname, QType qtype, std::optional<EDNSExtendedError>& extendedError) const;
+  void checkTotalTime(Context& context, std::optional<EDNSExtendedError>& extendedError) const;
   bool doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
   bool processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
