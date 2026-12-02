@@ -708,7 +708,7 @@ private:
 
   void updateQueryCounts(Context& context, const DNSName& qname, const ComboAddress& address, bool doTCP, bool doDoT);
   static bool doDoTtoAuth(const DNSName& nameServer);
-  int doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, const DNSName& qname, QType qtype, vector<DNSRecord>& ret,
+  int doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, vector<DNSRecord>& ret,
                   set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
                   std::map<DNSName, std::vector<ComboAddress>>* fallback);
   void ednsStats(Context& context, std::optional<Netmask>& ednsmask, const DNSName& qname);
