@@ -5622,13 +5622,13 @@ bool SyncRes::tryDoT(Context& context, const DNSName& nsName, ComboAddress addre
   return isOK;
 }
 
-void SyncRes::ednsStats(Context& context, std::optional<Netmask>& ednsmask, const DNSName& qname)
+void SyncRes::ednsStats(Context& context, std::optional<Netmask>& ednsmask)
 {
   if (!ednsmask) {
     return;
   }
   s_ecsresponses++;
-  LOG(context.prefix << qname << ": Received EDNS Client Subnet Mask " << ednsmask->toString() << " on response" << endl);
+  LOG(context.prefix << context.qname << ": Received EDNS Client Subnet Mask " << ednsmask->toString() << " on response" << endl);
 
   if (ednsmask->getBits() > 0) {
     if (ednsmask->isIPv4()) {
@@ -5640,22 +5640,22 @@ void SyncRes::ednsStats(Context& context, std::optional<Netmask>& ednsmask, cons
   }
 }
 
-void SyncRes::updateQueryCounts(Context& context, const DNSName& qname, const ComboAddress& address, bool doTCP, bool doDoT)
+void SyncRes::updateQueryCounts(Context& context, const ComboAddress& address, bool doTCP, bool doDoT)
 {
   t_Counters.at(rec::Counter::outqueries)++;
   d_outqueries++;
-  checkMaxQperQ(qname);
+  checkMaxQperQ(context.qname);
   if (address.sin4.sin_family == AF_INET6) {
     t_Counters.at(rec::Counter::ipv6queries)++;
   }
   if (doTCP) {
     if (doDoT) {
-      LOG(context.prefix << qname << ": Using DoT with " << address.toStringWithPort() << endl);
+      LOG(context.prefix << context.qname << ": Using DoT with " << address.toStringWithPort() << endl);
       t_Counters.at(rec::Counter::dotoutqueries)++;
       d_dotoutqueries++;
     }
     else {
-      LOG(context.prefix << qname << ": Using TCP with " << address.toStringWithPort() << endl);
+      LOG(context.prefix << context.qname << ": Using TCP with " << address.toStringWithPort() << endl);
       t_Counters.at(rec::Counter::tcpoutqueries)++;
       d_tcpoutqueries++;
     }
@@ -5679,19 +5679,19 @@ void SyncRes::incTimeoutStats(const ComboAddress& remoteIP)
   }
 }
 
-void SyncRes::checkTotalTime(const DNSName& qname, QType qtype, std::optional<EDNSExtendedError>& extendedError) const
+void SyncRes::checkTotalTime(Context& context, std::optional<EDNSExtendedError>& extendedError) const
 {
   if (s_maxtotusec != 0 && d_totUsec > s_maxtotusec) {
     if (s_addExtendedResolutionDNSErrors) {
       extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::NoReachableAuthority), "Timeout waiting for answer(s)"};
     }
-    throw ImmediateServFailException("Too much time waiting for " + qname.toLogString() + "|" + qtype.toString() + ", timeouts: " + std::to_string(d_timeouts) + ", throttles: " + std::to_string(d_throttledqueries) + ", queries: " + std::to_string(d_outqueries) + ", " + std::to_string(d_totUsec / 1000) + " ms");
+    throw ImmediateServFailException("Too much time waiting for " + context.qname.toLogString() + "|" + context.qtype.toString() + ", timeouts: " + std::to_string(d_timeouts) + ", throttles: " + std::to_string(d_throttledqueries) + ", queries: " + std::to_string(d_outqueries) + ", " + std::to_string(d_totUsec / 1000) + " ms");
   }
 }
 
 bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool const sendRDQuery, const bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle)
 {
-  checkTotalTime(context.qname, context.qtype, extendedError);
+  checkTotalTime(context, extendedError);
 
   bool chained = false;
   LWResult::Result resolveret = LWResult::Result::Success;
@@ -5709,15 +5709,15 @@ bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<N
     auto match = d_eventTrace.add(RecEventTrace::AuthRequest, context.qname.toLogString(), true, 0);
     d_eventTrace.setValueName(match, "query.qname");
     d_eventTrace.addExtraValues(match, {{"query.qtype", context.qtype.toString()}, {"auth.address", remoteIP.toStringWithPortExcept(53)}, {"auth.nsname", nsName.toLogString()}});
-    updateQueryCounts(context, context.qname, remoteIP, doTCP, doDoT);
+    updateQueryCounts(context, remoteIP, doTCP, doDoT);
     resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, context.qname, auth, context.qtype.getCode(),
                                      doTCP, sendRDQuery, &d_now, ednsmask, &lwr, &chained, nsName); // <- we go out on the wire!
     d_eventTrace.add(RecEventTrace::AuthRequest, static_cast<int64_t>(lwr.d_rcode), false, match);
-    ednsStats(context, ednsmask, context.qname);
+    ednsStats(context, ednsmask);
     if (resolveret == LWResult::Result::ECSMissing) {
       ednsmask = std::nullopt;
       LOG(context.prefix << context.qname << ": Answer has no ECS, trying again without EDNS Client Subnet Mask" << endl);
-      updateQueryCounts(context, context.qname, remoteIP, doTCP, doDoT);
+      updateQueryCounts(context, remoteIP, doTCP, doDoT);
       match = d_eventTrace.add(RecEventTrace::AuthRequest, context.qname.toLogString() + '/' + context.qtype.toString(), true, 0);
       resolveret = asyncresolveWrapper(LogObject(context.prefix), remoteIP, d_doDNSSEC, context.qname, auth, context.qtype.getCode(),
                                        doTCP, sendRDQuery, &d_now, ednsmask, &lwr, &chained, nsName); // <- we go out on the wire!
