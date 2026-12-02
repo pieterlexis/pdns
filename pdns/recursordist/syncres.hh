@@ -718,7 +718,7 @@ private:
   bool processAnswer(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
   int doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere);
-  int doResolveNoQNameMinimization(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
+  int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(const AuthDomain& domain, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
   bool doOOBResolve(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& ret, int& res);
   static bool isRecursiveForwardOrAuth(const DNSName& qname);
