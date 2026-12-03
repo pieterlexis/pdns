@@ -2144,7 +2144,7 @@ struct speedOrderCA
   std::map<ComboAddress, float>& d_speeds; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): nothing wrong afaiks
 };
 
-void SyncRes::selectNSOnSpeed(Context& context, const DNSName& qname, vector<ComboAddress>& ret)
+void SyncRes::selectNSOnSpeed(Context& context, const DNSName& nsName, vector<ComboAddress>& ret)
 {
   /* we need to remove from the nsSpeeds collection the existing IPs
      for this nameserver that are no longer in the set, even if there
@@ -2153,7 +2153,7 @@ void SyncRes::selectNSOnSpeed(Context& context, const DNSName& qname, vector<Com
   map<ComboAddress, float> speeds;
   {
     auto lock = s_nsSpeeds.lock();
-    const auto& collection = lock->find_or_enter(qname, d_now);
+    const auto& collection = lock->find_or_enter(nsName, d_now);
     float factor = collection.getFactor(d_now);
     for (const auto& val : ret) {
       speeds[val] = collection.d_collection[val].get(factor);
@@ -2168,7 +2168,7 @@ void SyncRes::selectNSOnSpeed(Context& context, const DNSName& qname, vector<Com
   }
 
   if (doLog()) {
-    LOG(context.prefix << qname << ": Nameserver " << qname << " IPs: ");
+    LOG(context.prefix << context.qname << ": Nameserver " << nsName << " IPs: ");
     bool first = true;
     for (const auto& addr : ret) {
       if (first) {
@@ -2198,7 +2198,7 @@ static bool collectAddresses(const vector<DNSRecord>& cset, vector<ComboAddress>
 
 /** This function explicitly goes out for A or AAAA addresses
  */
-vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS)
+vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS)
 {
   typedef vector<DNSRecord> res_t;
   typedef vector<ComboAddress> ret_t;
@@ -2222,10 +2222,10 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
   try {
     // First look for both A and AAAA in the cache
     res_t cset;
-    if (s_doIPv4 && g_recCache->get(d_now.tv_sec, qname, QType::A, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
+    if (s_doIPv4 && g_recCache->get(d_now.tv_sec, name, QType::A, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
       collectAddresses<ARecordContent>(cset, ret);
     }
-    if (s_doIPv6 && g_recCache->get(d_now.tv_sec, qname, QType::AAAA, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
+    if (s_doIPv6 && g_recCache->get(d_now.tv_sec, name, QType::AAAA, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
       if (collectAddresses<AAAARecordContent>(cset, ret)) {
         seenV6 = true;
       }
@@ -2234,7 +2234,7 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
       // Neither A nor AAAA in the cache...
       Context newContext1;
       newContext1.depth = context.depth + 1;
-      newContext1.qname = qname;
+      newContext1.qname = name;
       newContext1.qtype = QType::A;
       cset.clear();
       // Go out to get A's
@@ -2246,7 +2246,7 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
           // We only go out immediately to find IPv6 records if we did not find any IPv4 ones.
           Context newContext2;
           newContext2.depth = context.depth + 1;
-          newContext2.qname = qname;
+          newContext2.qname = name;
           newContext2.qtype = QType::AAAA;
           if (doResolveNoQNameMinimization(newContext2, cset, beenthere) == 0) { // this consults cache, OR goes out
             if (collectAddresses<AAAARecordContent>(cset, ret)) {
@@ -2257,7 +2257,7 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
         else {
           // We have some IPv4 records, consult the cache, we might have encountered some IPv6 glue
           cset.clear();
-          if (g_recCache->get(d_now.tv_sec, qname, QType::AAAA, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
+          if (g_recCache->get(d_now.tv_sec, name, QType::AAAA, flags, &cset, d_cacheRemote, d_routingTag) > 0) {
             if (collectAddresses<AAAARecordContent>(cset, ret)) {
               seenV6 = true;
             }
@@ -2268,7 +2268,7 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
     if (s_doIPv6 && !seenV6 && !cacheOnly) {
       // No IPv6 records in cache, check negcache and submit async task if negache does not have the data
       // so that the next time the cache or the negcache will have data
-      pushResolveIfNotInNegCache(qname, QType::AAAA, d_now);
+      pushResolveIfNotInNegCache(name, QType::AAAA, d_now);
     }
   }
   catch (const PolicyHitException&) {
@@ -2293,7 +2293,7 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
       }
     }
   }
-  selectNSOnSpeed(context, qname, ret);
+  selectNSOnSpeed(context, name, ret);
   return ret;
 }
 

@@ -733,8 +733,8 @@ private:
   vector<std::pair<DNSName, float>> shuffleInSpeedOrder(Context& context, NsSet& nameservers);
   vector<ComboAddress> shuffleForwardSpeed(Context& context, const vector<ComboAddress>& rnameservers, bool wasRd);
   static bool moreSpecificThan(const DNSName& lhs, const DNSName& rhs);
-  void selectNSOnSpeed(Context& context, const DNSName& qname, vector<ComboAddress>& ret);
-  vector<ComboAddress> getAddrs(Context& context, const DNSName& qname, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
+  void selectNSOnSpeed(Context& context, const DNSName& nsName, vector<ComboAddress>& ret);
+  vector<ComboAddress> getAddrs(Context& context, const DNSName& name, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
 
   bool nameserversBlockedByRPZ(const DNSFilterEngine& dfe, const NsSet& nameservers);
   bool nameserverIPBlockedByRPZ(const DNSFilterEngine& dfe, const ComboAddress&);
