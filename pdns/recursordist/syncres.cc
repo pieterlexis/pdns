@@ -2297,10 +2297,10 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& qname, s
   return ret;
 }
 
-bool SyncRes::canUseRecords(Context& context, const DNSName& qname, const DNSName& name, QType qtype, vState state)
+bool SyncRes::canUseRecords(Context& context, const DNSName& name, QType type, vState state)
 {
   if (vStateIsBogus(state)) {
-    LOG(context.prefix << qname << ": Cannot use " << name << '/' << qtype << " records from cache: Bogus" << endl);
+    LOG(context.prefix << context.qname << ": Cannot use " << name << '/' << type << " records from cache: Bogus" << endl);
     return false;
   }
   // We could validate Indeterminate authoritative records here.
@@ -2326,7 +2326,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
     *flawedNSSet = false;
 
     vState state{vState::Indeterminate};
-    if (bool isAuth = false; g_recCache->get(d_now.tv_sec, subdomain, QType::NS, flags, &nsVector, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &state, &isAuth) > 0 && canUseRecords(context, qname, subdomain, QType::NS, state)) {
+    if (bool isAuth = false; g_recCache->get(d_now.tv_sec, subdomain, QType::NS, flags, &nsVector, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &state, &isAuth) > 0 && canUseRecords(context, subdomain, QType::NS, state)) {
       if (s_maxnsperresolve > 0 && nsVector.size() > s_maxnsperresolve) {
         vector<DNSRecord> selected;
         selected.reserve(s_maxnsperresolve);
@@ -2351,7 +2351,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
           state = vState::Indeterminate;
           if (nrr && (!nrr->getNS().isPartOf(subdomain) || g_recCache->get(d_now.tv_sec, nrr->getNS(), nsqt, flags, doLog() ? &aset : nullptr, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &state) > 0)) {
             // We make use of the fact that if get() is not called the state is still Indeterminate
-            if (!canUseRecords(context, qname, nrr->getNS(), nsqt, state)) {
+            if (!canUseRecords(context, nrr->getNS(), nsqt, state)) {
               continue;
             }
             bestns.push_back(nsRecord);
