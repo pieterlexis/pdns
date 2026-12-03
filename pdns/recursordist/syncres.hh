@@ -727,8 +727,8 @@ private:
   bool doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
   bool doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, vector<DNSRecord>& ret, int& res);
   bool canUseRecords(Context& context, const DNSName& name, QType type, vState state);
-  void getBestNSFromCache(Context& context, const DNSName& qname, QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
-  DNSName getBestNSNamesFromCache(Context& context, const DNSName& qname, QType qtype, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere);
+  void getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
+  DNSName getBestNSNamesFromCache(Context& context, const DNSName& domain, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere);
 
   vector<std::pair<DNSName, float>> shuffleInSpeedOrder(Context& context, const DNSName& qname, NsSet& nameservers);
   vector<ComboAddress> shuffleForwardSpeed(Context& context, const DNSName& qname, const vector<ComboAddress>& rnameservers, bool wasRd);
