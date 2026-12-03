@@ -3228,7 +3228,7 @@ struct speedOrder
   }
 };
 
-std::vector<std::pair<DNSName, float>> SyncRes::shuffleInSpeedOrder(Context& context, const DNSName& qname, NsSet& tnameservers)
+std::vector<std::pair<DNSName, float>> SyncRes::shuffleInSpeedOrder(Context& context, NsSet& tnameservers)
 {
   std::vector<std::pair<DNSName, float>> rnameservers;
   rnameservers.reserve(tnameservers.size());
@@ -3245,7 +3245,7 @@ std::vector<std::pair<DNSName, float>> SyncRes::shuffleInSpeedOrder(Context& con
   stable_sort(rnameservers.begin(), rnameservers.end(), speedCompare);
 
   if (doLog()) {
-    LOG(context.prefix << qname << ": Nameservers: ");
+    LOG(context.prefix << context.qname << ": Nameservers: ");
     for (auto i = rnameservers.begin(); i != rnameservers.end(); ++i) {
       if (i != rnameservers.begin()) {
         LOG(", ");
@@ -3261,7 +3261,7 @@ std::vector<std::pair<DNSName, float>> SyncRes::shuffleInSpeedOrder(Context& con
   return rnameservers;
 }
 
-vector<ComboAddress> SyncRes::shuffleForwardSpeed(Context& context, const DNSName& qname, const vector<ComboAddress>& rnameservers, const bool wasRd)
+vector<ComboAddress> SyncRes::shuffleForwardSpeed(Context& context, const vector<ComboAddress>& rnameservers, const bool wasRd)
 {
   vector<ComboAddress> nameservers = rnameservers;
   map<ComboAddress, float> speeds;
@@ -3276,7 +3276,7 @@ vector<ComboAddress> SyncRes::shuffleForwardSpeed(Context& context, const DNSNam
   stable_sort(nameservers.begin(), nameservers.end(), speedCompare);
 
   if (doLog()) {
-    LOG(context.prefix << qname << ": Nameservers: ");
+    LOG(context.prefix << context.qname << ": Nameservers: ");
     for (auto i = nameservers.cbegin(); i != nameservers.cend(); ++i) {
       if (i != nameservers.cbegin()) {
         LOG(", ");
@@ -3637,7 +3637,7 @@ vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, const DNS
     LOG(endl);
 
     sendRDQuery = nameservers[tns->first].second;
-    result = shuffleForwardSpeed(context, qname, nameservers[tns->first].first, sendRDQuery);
+    result = shuffleForwardSpeed(context, nameservers[tns->first].first, sendRDQuery);
     pierceDontQuery = true;
   }
   return result;
@@ -6253,7 +6253,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
 
   unsigned int addressQueriesForNS = 0;
   for (;;) { // we may get more specific nameservers
-    auto rnameservers = shuffleInSpeedOrder(context, context.qname, nameservers);
+    auto rnameservers = shuffleInSpeedOrder(context, nameservers);
 
     // We allow s_maxnsaddressqperq (default 10) queries with empty responses when resolving NS names.
     // If a zone publishes many (more than s_maxnsaddressqperq) NS records, we allow less.
