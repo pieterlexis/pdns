@@ -2525,18 +2525,18 @@ DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& domain
   return nsFromCacheDomain;
 }
 
-void SyncRes::updateValidationStatusInCache(const DNSName& qname, const QType qtype, bool aaFlag, vState newState) const
+void SyncRes::updateValidationStatusInCache(const DNSName& name, const QType type, bool aaFlag, vState newState) const
 {
-  if (qtype == QType::ANY || qtype == QType::ADDR) {
+  if (type == QType::ANY || type == QType::ADDR) {
     // not doing that
     return;
   }
 
   if (vStateIsBogus(newState)) {
-    g_recCache->updateValidationStatus(d_now.tv_sec, qname, qtype, d_cacheRemote, d_routingTag, aaFlag, newState, s_maxbogusttl + d_now.tv_sec);
+    g_recCache->updateValidationStatus(d_now.tv_sec, name, type, d_cacheRemote, d_routingTag, aaFlag, newState, s_maxbogusttl + d_now.tv_sec);
   }
   else {
-    g_recCache->updateValidationStatus(d_now.tv_sec, qname, qtype, d_cacheRemote, d_routingTag, aaFlag, newState, std::nullopt);
+    g_recCache->updateValidationStatus(d_now.tv_sec, name, type, d_cacheRemote, d_routingTag, aaFlag, newState, std::nullopt);
   }
 }
 

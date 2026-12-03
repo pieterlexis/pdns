@@ -769,7 +769,7 @@ private:
   void computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, int res);
   vState getTA(Context& context, const DNSName& zone, dsset_t& dsSet);
   vState getValidationStatus(Context& context, const DNSName& name, bool wouldBeValid, bool typeIsDS);
-  void updateValidationStatusInCache(const DNSName& qname, QType qtype, bool aaFlag, vState newState) const;
+  void updateValidationStatusInCache(const DNSName& name, QType type, bool aaFlag, vState newState) const;
   void initZoneCutsFromTA(Context& context, const DNSName& from);
   size_t countSupportedDS(Context& context, const dsset_t& dsSet);
 
