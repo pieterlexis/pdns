@@ -1245,10 +1245,10 @@ bool SyncRes::isThrottled(time_t now, const ComboAddress& server)
   return throttled;
 }
 
-void SyncRes::unThrottle(const ComboAddress& server, const DNSName& name, QType qtype)
+void SyncRes::unThrottle(Context& context, const ComboAddress& server)
 {
   s_throttle.lock()->clear(std::tuple(server, g_rootdnsname, 0));
-  s_throttle.lock()->clear(std::tuple(server, name, qtype));
+  s_throttle.lock()->clear(std::tuple(server, context.qname, context.qtype));
 }
 
 void SyncRes::doThrottle(time_t now, const ComboAddress& server, time_t duration, unsigned int tries, Throttle::Reason reason)
@@ -5861,7 +5861,7 @@ bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<N
     s_fails.lock()->clear(remoteIP);
   }
   // Clear all throttles for this IP, both general and specific throttles for qname-qtype
-  unThrottle(remoteIP, context.qname, context.qtype);
+  unThrottle(context, remoteIP);
 
   if (lwr.d_tcbit) {
     truncated = true;
