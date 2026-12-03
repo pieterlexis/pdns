@@ -741,7 +741,7 @@ private:
   void checkMaxQperQ(const DNSName& qname) const;
   bool throttledOrBlocked(Context& context, const ComboAddress& remoteIP, const DNSName& qname, QType qtype, bool pierceDontQuery);
 
-  vector<ComboAddress> retrieveAddressesForNS(Context& context, const DNSName& qname, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
+  vector<ComboAddress> retrieveAddressesForNS(Context& context, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
 
   void sanitizeRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery);
   void sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
