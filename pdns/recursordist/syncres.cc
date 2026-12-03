@@ -2077,7 +2077,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet);
     }
 
-    res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, stopAtDelegation, nullptr);
+    // XXX: temp
+    context.returnRecords = ret;
+    res = doResolveAt(context, nsset, subdomain, flawedNSSet, stopAtDelegation, nullptr);
+    // XXX: temp
+    ret = context.returnRecords;
 
     if (res == -1 && s_save_parent_ns_set) {
       // It did not work out, lets check if we have a saved parent NS set
@@ -2097,7 +2101,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       }
       if (!fallBack.empty()) {
         LOG(context.prefix << context.qname << ": Failure, but we have a saved parent NS set, trying that one" << endl);
-        res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, stopAtDelegation, &fallBack);
+        // XXX: temp
+        context.returnRecords = ret;
+        res = doResolveAt(context, nsset, subdomain, flawedNSSet, stopAtDelegation, &fallBack);
+        // XXX: temp
+        ret = context.returnRecords;
         if (res == 0) {
           // It did work out
           s_savedParentNSSet.lock()->inc(subdomain);
@@ -6230,8 +6238,7 @@ bool SyncRes::doDoTtoAuth(const DNSName& nameServer)
  *  rcode otherwise
  */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet,
-                         vector<DNSRecord>& ret, StopAtDelegation* stopAtDelegation,
+int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, StopAtDelegation* stopAtDelegation,
                          map<DNSName, vector<ComboAddress>>* fallBack)
 {
   auto luaconfsLocal = g_luaconfs.getLocal();
@@ -6320,7 +6327,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         lwr.d_aabit = true;
 
         /* we have received an answer, are we done ? */
-        bool done = processAnswer(context, lwr, auth, false, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
+        bool done = processAnswer(context, lwr, auth, false, ednsmask, sendRDQuery, nameservers, context.returnRecords, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
         if (done) {
           return rcode;
         }
@@ -6447,7 +6454,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           s_nsSpeeds.lock()->find_or_enter(tns->first.empty() ? DNSName(remoteIP->toStringWithPort()) : tns->first, d_now).submit(*remoteIP, static_cast<int>(lwr.d_usec), d_now);
 
           /* we have received an answer, are we done ? */
-          bool done = processAnswer(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, ret, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
+          bool done = processAnswer(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, context.returnRecords, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
           if (done) {
             return rcode;
           }
