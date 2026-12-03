@@ -479,14 +479,14 @@ SyncRes::SyncRes(const struct timeval& now) :
 
 static void allowAdditionalEntry(std::unordered_set<DNSName>& allowedAdditionals, const DNSRecord& rec);
 
-void SyncRes::resolveAdditionals(Context& context, const DNSName& qname, QType qtype, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache)
+void SyncRes::resolveAdditionals(Context& context, const DNSName& name, QType type, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache)
 {
   vector<DNSRecord> addRecords;
 
   Context newContext;
   newContext.depth = context.depth;
-  newContext.qname = qname;
-  newContext.qtype = qtype;
+  newContext.qname = name;
+  newContext.qtype = type;
 
   switch (mode) {
   case AdditionalMode::ResolveImmediately: {
@@ -514,7 +514,7 @@ void SyncRes::resolveAdditionals(Context& context, const DNSName& qname, QType q
   case AdditionalMode::CacheOnlyRequireAuth: {
     // Peek into cache
     MemRecursorCache::Flags flags = mode == AdditionalMode::CacheOnlyRequireAuth ? MemRecursorCache::RequireAuth : MemRecursorCache::None;
-    if (g_recCache->get(d_now.tv_sec, qname, qtype, flags, &addRecords, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &newContext.state) <= 0) {
+    if (g_recCache->get(d_now.tv_sec, name, type, flags, &addRecords, d_cacheRemote, d_routingTag, nullptr, nullptr, nullptr, &newContext.state) <= 0) {
       return;
     }
     // See the comment for the ResolveImmediately case
@@ -538,8 +538,8 @@ void SyncRes::resolveAdditionals(Context& context, const DNSName& qname, QType q
     // TODO: figure out if we need this new context
     Context newContext2;
     newContext2.depth = context.depth;
-    newContext2.qname = qname;
-    newContext2.qtype = qtype;
+    newContext2.qname = name;
+    newContext2.qtype = type;
     int res = doResolve(newContext2, addRecords, beenthere);
     setCacheOnly(oldCacheOnly);
     if (res == 0 && !addRecords.empty()) {
@@ -563,7 +563,7 @@ void SyncRes::resolveAdditionals(Context& context, const DNSName& qname, QType q
       }
     }
     // Not found in cache, check negcache and push task if also not in negcache
-    if (pushResolveIfNotInNegCache(qname, qtype, d_now)) {
+    if (pushResolveIfNotInNegCache(name, type, d_now)) {
       additionalsNotInCache = true;
     }
     break;
@@ -1033,23 +1033,23 @@ bool SyncRes::doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res)
   return doOOBResolve(context, iter->second, ret, res);
 }
 
-bool SyncRes::isRecursiveForwardOrAuth(const DNSName& qname)
+bool SyncRes::isRecursiveForwardOrAuth(const DNSName& name)
 {
-  DNSName authname(qname);
+  DNSName authname(name);
   const auto iter = getBestAuthZone(&authname);
   return iter != t_sstorage.domainmap->end() && (iter->second.isAuth() || iter->second.shouldRecurse());
 }
 
-bool SyncRes::isRecursiveForward(const DNSName& qname)
+bool SyncRes::isRecursiveForward(const DNSName& name)
 {
-  DNSName authname(qname);
+  DNSName authname(name);
   const auto iter = getBestAuthZone(&authname);
   return iter != t_sstorage.domainmap->end() && iter->second.shouldRecurse();
 }
 
-bool SyncRes::isForwardOrAuth(const DNSName& qname)
+bool SyncRes::isForwardOrAuth(const DNSName& name)
 {
-  DNSName authname(qname);
+  DNSName authname(name);
   const auto iter = getBestAuthZone(&authname);
   return iter != t_sstorage.domainmap->end();
 }
@@ -2443,7 +2443,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& domain, vector
   } while (subdomain.chopOff());
 }
 
-SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* qname)
+SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* name)
 {
   if (t_sstorage.domainmap->empty()) {
     return t_sstorage.domainmap->end();
@@ -2451,11 +2451,11 @@ SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* qname)
 
   SyncRes::domainmap_t::const_iterator ret;
   do {
-    ret = t_sstorage.domainmap->find(*qname);
+    ret = t_sstorage.domainmap->find(*name);
     if (ret != t_sstorage.domainmap->end()) {
       break;
     }
-  } while (qname->chopOff());
+  } while (name->chopOff());
   return ret;
 }
 
