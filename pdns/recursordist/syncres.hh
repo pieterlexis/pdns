@@ -125,13 +125,6 @@ public:
     DNSName qname; // The name we're trying to find
     QType qtype;   // The type we're trying to find
     std::set<GetBestNSAnswer> beenthere; // Nameservers we've contacted for {name,type} during this resolution-depth
-
-    // Resets the Context, except for the depth and prefix
-    void reset()
-    {
-      extendedError.reset();
-      state = vState::Indeterminate;
-    }
   };
 
   vState getDSRecords(Context& context, const DNSName& zone, dsset_t& dsSet, bool onlyTA, bool bogusOnNXD = true, bool* foundCut = nullptr);
