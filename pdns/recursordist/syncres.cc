@@ -3506,10 +3506,7 @@ void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, boo
 
       if (dnsRecord.d_name == context.qname && dnsRecord.d_type == QType::CNAME && context.qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
-          // TODO: figure out if we indeed require a new context
-          Context newContext(context);
-          newContext.reset();
-          handleNewTarget(newContext, content->getTarget(), ret, rcode, {});
+          handleNewTarget(context, content->getTarget(), ret, rcode, {});
         }
       }
     }
