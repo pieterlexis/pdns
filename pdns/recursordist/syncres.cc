@@ -5971,7 +5971,7 @@ static void normalizeTTLs(const LWResult::AnswerType answerType, std::vector<DNS
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache)
+void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSName& auth, tcache_t& tcache)
 {
   if (!vStateIsBogus(context.state) && !lwr.d_synthesizedFromWildcard.empty()) {
     // check denial of existence if the answer has been generated from a wildcard,
@@ -6026,7 +6026,7 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
             negEntry.d_validationState = vState::Insecure;
           }
           lwr.d_deniesDS = true;
-          LOG(context.prefix << qname << ": Got negative indication of DS record for '" << *lwr.d_newAuth << "'" << endl);
+          LOG(context.prefix << context.qname << ": Got negative indication of DS record for '" << *lwr.d_newAuth << "'" << endl);
 
           g_negCache->add(negEntry);
         }
@@ -6036,9 +6036,9 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
   }
 
   if (!lwr.d_seenSOA && !vStateIsBogus(context.state)) {
-    auto tempState = getValidationStatus(context, qname, false, qtype == QType::DS);
+    auto tempState = getValidationStatus(context, context.qname, false, context.qtype == QType::DS);
     if (tempState == vState::Secure) {
-      LOG(context.prefix << qname << ": NXDOMAIN without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
+      LOG(context.prefix << context.qname << ": NXDOMAIN without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
       updateValidationState(context, context.state, vState::BogusMissingNegativeIndication);
     }
     else {
@@ -6056,13 +6056,13 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
   }
 
   bool putInNegCache = true;
-  if (qtype == QType::DS && isForwardOrAuth(qname)) {
+  if (context.qtype == QType::DS && isForwardOrAuth(context.qname)) {
     // #10189, a NXDOMAIN to a DS query for a forwarded or auth domain should not NXDOMAIN the whole domain
     putInNegCache = false;
   }
 
   for (const auto& rec : lwr.d_records) {
-    if (rec.d_class != QClass::IN || rec.d_type != QType::SOA || rec.d_place != DNSResourceRecord::AUTHORITY || rec.d_name != (lwr.d_seenSOA.has_value() ? lwr.d_seenSOA.value() : auth) || !qname.isPartOf(rec.d_name) || !rec.d_name.isPartOf(auth)) {
+    if (rec.d_class != QClass::IN || rec.d_type != QType::SOA || rec.d_place != DNSResourceRecord::AUTHORITY || rec.d_name != (lwr.d_seenSOA.has_value() ? lwr.d_seenSOA.value() : auth) || !context.qname.isPartOf(rec.d_name) || !rec.d_name.isPartOf(auth)) {
       continue;
     }
 
@@ -6070,8 +6070,8 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
     uint32_t lowestTTL = rec.d_ttl;
     /* if we get an NXDomain answer with a CNAME, the name
        does exist but the target does not */
-    negEntry.d_name = qname;
-    negEntry.d_qtype = lwr.d_answerType == LWResult::AnswerType::NoData ? qtype : QType::ENT; // ENT encodes 'whole record'
+    negEntry.d_name = context.qname;
+    negEntry.d_qtype = lwr.d_answerType == LWResult::AnswerType::NoData ? context.qtype : QType::ENT; // ENT encodes 'whole record'
     negEntry.d_auth = lwr.d_seenSOA.has_value() ? lwr.d_seenSOA.value() : auth;
     harvestNXRecords(lwr.d_records, negEntry, d_now.tv_sec, &lowestTTL);
 
@@ -6081,10 +6081,10 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
     else {
       /* here we need to get the validation status of the zone telling us that the domain does not
          exist, ie the owner of the SOA */
-      auto recordState = getValidationStatus(context, rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS);
+      auto recordState = getValidationStatus(context, rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), context.qtype == QType::DS);
       if (recordState == vState::Secure) {
         dState denialState = getDenialValidationState(context, negEntry, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, false);
-        updateDenialValidationState(context, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS);
+        updateDenialValidationState(context, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, context.qtype == QType::DS);
       }
       else {
         negEntry.d_validationState = recordState;
@@ -6102,8 +6102,8 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
       g_negCache->add(negEntry);
       // doCNAMECacheCheck() checks record cache and does not look into negcache. That means that an old record might be found if
       // serve-stale is active. Avoid that by explicitly zapping that CNAME record.
-      if (qtype == QType::CNAME && MemRecursorCache::s_maxServedStaleExtensions > 0) {
-        g_recCache->doWipeCache(qname, false, qtype);
+      if (context.qtype == QType::CNAME && MemRecursorCache::s_maxServedStaleExtensions > 0) {
+        g_recCache->doWipeCache(context.qname, false, context.qtype);
       }
       if (s_rootNXTrust && negEntry.d_auth.isRoot() && auth.isRoot() && lwr.d_aabit) {
         negEntry.d_name = negEntry.d_name.getLastLabel();
@@ -6125,7 +6125,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
 
   auto tcache = validateSignatures(context, lwr, auth, wasForwarded && sendRDQuery);
   // will also update the negative cache
-  checkDenialOfExistence(context, lwr, context.qname, context.qtype, auth, tcache);
+  checkDenialOfExistence(context, lwr, auth, tcache);
 
   *rcode = updateCacheFromRecords(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
   if (*rcode != RCode::NoError) {
