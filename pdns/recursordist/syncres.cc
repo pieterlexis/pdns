@@ -2697,7 +2697,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
         vState recordState = getValidationStatus(context, foundName, !signatures->empty(), isDSQuery);
         if (recordState == vState::Secure) {
           LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, validating.." << endl);
-          context.state = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, foundName, foundQT, cset, *signatures);
+          context.state = SyncRes::validateRecordsWithSigs(context, foundName, foundQT, cset, *signatures);
           if (context.state != vState::Indeterminate) {
             LOG(context.prefix << context.qname << ": Got vState::Indeterminate state from the " << foundQT.toString() << " cache, new validation result is " << context.state << endl);
             if (vStateIsBogus(context.state)) {
@@ -2925,7 +2925,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     }
 
     if (recordState == vState::Secure) {
-      recordState = SyncRes::validateRecordsWithSigs(context, qname, qtype, owner, QType(entry.first.type), entry.second.records, entry.second.signatures);
+      recordState = SyncRes::validateRecordsWithSigs(context, owner, QType(entry.first.type), entry.second.records, entry.second.signatures);
     }
 
     if (recordState != vState::Indeterminate && recordState != context.state) {
@@ -3109,13 +3109,13 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
                 cachedRecordState = validateDNSKeys(context, context.qname, type.second.records, type.second.signatures);
               }
               else {
-                cachedRecordState = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, context.qname, type.first, type.second.records, type.second.signatures);
+                cachedRecordState = SyncRes::validateRecordsWithSigs(context, context.qname, type.first, type.second.records, type.second.signatures);
               }
               updateDNSSECValidationState(cachedState, cachedRecordState);
             }
           }
           else {
-            cachedState = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, context.qname, context.qtype, cset, *signatures);
+            cachedState = SyncRes::validateRecordsWithSigs(context, context.qname, context.qtype, cset, *signatures);
           }
           needWildcardProof = cachedEntryContainsRecordsExpandedFromAWildcard(context.qname, *signatures, labelsCount);
         }
@@ -4141,11 +4141,11 @@ vState SyncRes::getDNSKeys(Context& context, const DNSName& signer, skeyset_t& k
   return vState::BogusUnableToGetDNSKEYs;
 }
 
-vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, const QType qtype, const DNSName& name, const QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures)
+vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& name, const QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures)
 {
   skeyset_t keys;
   if (signatures.empty()) {
-    LOG(context.prefix << qname << ": Bogus!" << endl);
+    LOG(context.prefix << context.qname << ": Bogus!" << endl);
     return vState::BogusNoRRSIG;
   }
 
@@ -4154,17 +4154,17 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
   if (!signer.empty() && name.isPartOf(signer)) {
     vState state = vState::Secure;
 
-    if ((qtype == QType::DNSKEY || qtype == QType::DS) && signer == qname) {
+    if ((context.qtype == QType::DNSKEY || context.qtype == QType::DS) && signer == context.qname) {
       /* we are already retrieving those keys, sorry */
       if (type == QType::DS && signer == name && !signer.isRoot()) {
         /* Unless we are getting the DS of the root zone, we should never see a
            DS (or a denial of a DS) signed by the DS itself, since we should be
            requesting it from the parent zone. Something is very wrong */
-        LOG(context.prefix << qname << ": The DS for " << qname << " is signed by itself" << endl);
+        LOG(context.prefix << context.qname << ": The DS for " << context.qname << " is signed by itself" << endl);
         state = vState::BogusSelfSignedDS;
         dsFailed = true;
       }
-      else if (qtype == QType::DS && signer == qname && !signer.isRoot()) {
+      else if (context.qtype == QType::DS && signer == context.qname && !signer.isRoot()) {
         if (type == QType::SOA || type == QType::NSEC || type == QType::NSEC3) {
           /* if we are trying to validate the DS or more likely NSEC(3)s proving that it does not exist, we have a problem.
              In that case let's go Bogus (we will check later if we missed a cut)
@@ -4177,7 +4177,7 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
           dsFailed = true;
         }
       }
-      else if (qtype == QType::DNSKEY && signer == qname) {
+      else if (context.qtype == QType::DNSKEY && signer == context.qname) {
         /* that actually does happen when a server returns NS records in authority
            along with the DNSKEY, leading us to trying to validate the RRSIGs for
            the NS with the DNSKEY that we are about to process. */
@@ -4195,7 +4195,7 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
             }
           }
           else {
-            LOG(context.prefix << qname << ": Unable to get the DS for " << signer << endl);
+            LOG(context.prefix << context.qname << ": Unable to get the DS for " << signer << endl);
             state = vState::BogusUnableToGetDNSKEYs;
             dsFailed = true;
           }
@@ -4204,7 +4204,7 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
           /* return immediately since looking at the cuts is not going to change the
              fact that we are looking at a signature done with the key we are trying to
              obtain */
-          LOG(context.prefix << qname << ": We are looking at a signature done with the key we are trying to obtain " << signer << endl);
+          LOG(context.prefix << context.qname << ": We are looking at a signature done with the key we are trying to obtain " << signer << endl);
           return vState::Indeterminate;
         }
       }
@@ -4252,13 +4252,13 @@ vState SyncRes::validateRecordsWithSigs(Context& context, const DNSName& qname, 
   LOG(context.prefix << vStateToString(state) << "!" << endl);
 
   bool skipThisLevelWhenLookingForMissedCuts = false;
-  if (name == qname && qtype == QType::DS && (type == QType::NSEC || type == QType::NSEC3)) {
+  if (name == context.qname && context.qtype == QType::DS && (type == QType::NSEC || type == QType::NSEC3)) {
     /* so we have a NSEC(3) record likely proving that the DS we were looking for does not exist,
        but we cannot validate it:
        - if there actually is a cut at this level, we will not be able to validate it anyway
        - if there is no cut at this level, the only thing that can save us is a cut above
     */
-    LOG(context.prefix << name << ": We are trying to validate a " << type << " record for " << name << " likely proving that the DS we were initially looking for (" << qname << ") does not exist, no need to check a zone cut at this exact level" << endl);
+    LOG(context.prefix << context.qname << ": We are trying to validate a " << type << " record for " << name << " likely proving that the DS we were initially looking for (" << context.qname << ") does not exist, no need to check a zone cut at this exact level" << endl);
     skipThisLevelWhenLookingForMissedCuts = true;
   }
 
@@ -4568,7 +4568,7 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
         }
         else {
           LOG(context.prefix << qname << ": Validating non-additional " << QType(tCacheEntry.first.type).toString() << " record for " << tCacheEntry.first.name << endl);
-          recordState = validateRecordsWithSigs(context, qname, qtype, tCacheEntry.first.name, QType(tCacheEntry.first.type), tCacheEntry.second.records, tCacheEntry.second.signatures);
+          recordState = validateRecordsWithSigs(context, tCacheEntry.first.name, QType(tCacheEntry.first.type), tCacheEntry.second.records, tCacheEntry.second.signatures);
         }
       }
       else {
