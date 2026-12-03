@@ -760,7 +760,7 @@ private:
 
   static bool validationEnabled();
   uint32_t computeLowestTTD(const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures, uint32_t signaturesTTL, const MemRecursorCache::AuthRecsVec& authorityRecs) const;
-  void updateValidationState(Context& context, const DNSName& qname, vState& state, vState stateUpdate);
+  void updateValidationState(Context& context, vState& state, vState stateUpdate);
   vState validateRecordsWithSigs(Context& context, const DNSName& qname, QType qtype, const DNSName& name, QType type, const std::vector<DNSRecord>& records, const MemRecursorCache::SigRecsVec& signatures);
   vState validateDNSKeys(Context& context, const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures);
   vState getDNSKeys(Context& context, const DNSName& signer, skeyset_t& keys, bool& servFailOccurred);

@@ -2847,7 +2847,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
       res = doResolve(cnameContext, ret, beenthere);
       LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
       pdns::dedupRecords(ret); // multiple NSECS could have been added, #14120
-      updateValidationState(context, context.qname, context.state, cnameContext.state);
+      updateValidationState(context, context.state, cnameContext.state);
 
       return true;
     }
@@ -2929,7 +2929,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     }
 
     if (recordState != vState::Indeterminate && recordState != context.state) {
-      updateValidationState(context, qname, context.state, recordState);
+      updateValidationState(context, context.state, recordState);
       if (context.state != vState::Secure) {
         break;
       }
@@ -3734,9 +3734,9 @@ uint32_t SyncRes::computeLowestTTD(const std::vector<DNSRecord>& records, const 
   return lowestTTD;
 }
 
-void SyncRes::updateValidationState(Context& context, const DNSName& qname, vState& state, const vState stateUpdate)
+void SyncRes::updateValidationState(Context& context, vState& state, const vState stateUpdate)
 {
-  LOG(context.prefix << qname << ": Validation state was " << state << ", state update is " << stateUpdate);
+  LOG(context.prefix << context.qname << ": Validation state was " << state << ", state update is " << stateUpdate);
   updateDNSSECValidationState(state, stateUpdate);
   LOG(", validation state is now " << state << endl);
 }
@@ -4578,7 +4578,7 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
 
       LOG(context.prefix << qname << ": Validation result is " << recordState << ", current state is " << context.state << endl);
       if (context.state != recordState) {
-        updateValidationState(context, qname, context.state, recordState);
+        updateValidationState(context, context.state, recordState);
       }
     }
     tCacheEntry.second.validationState = recordState;
@@ -5274,7 +5274,7 @@ void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname
       }
     }
   }
-  updateValidationState(context, qname, context.state, neValidationState);
+  updateValidationState(context, context.state, neValidationState);
 }
 
 dState SyncRes::getDenialValidationState(Context& context, const NegCache::NegCacheEntry& negEntry, const dState expectedState, bool referralToUnsigned)
@@ -5323,7 +5323,7 @@ vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const 
     LOG(context.prefix << name << ": Invalid denial in wildcard expanded positive response found for " << name << ", returning Bogus, res=" << res << endl);
   }
 
-  updateValidationState(context, name, context.state, tmpState);
+  updateValidationState(context, context.state, tmpState);
 
   /* we already stored the record with a different validation status, let's fix it */
   updateValidationStatusInCache(name, type, isAA, tmpState);
@@ -5494,10 +5494,10 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
       if (recordState == vState::Secure) {
         /* we are in a secure zone, got a referral to the child zone on a DS query, no denial, that's wrong */
         LOG(context.prefix << context.qname << ": NODATA without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
-        updateValidationState(context, context.qname, context.state, vState::BogusMissingNegativeIndication);
+        updateValidationState(context, context.state, vState::BogusMissingNegativeIndication);
       }
       else if (context.state == vState::Indeterminate) {
-        updateValidationState(context, context.qname, context.state, recordState);
+        updateValidationState(context, context.state, recordState);
       }
     }
 
@@ -5935,7 +5935,7 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& qname, const DNSN
   cnameContext.qtype = qtype;
   rcode = doResolve(cnameContext, ret, beenthere);
   LOG(context.prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
-  updateValidationState(context, qname, context.state, cnameContext.state);
+  updateValidationState(context, context.state, cnameContext.state);
 }
 
 static void normalizeTTLs(const LWResult::AnswerType answerType, std::vector<DNSRecord>& records, bool updatingRootNS, bool ecsSpecific, unsigned int maximumTTL, unsigned int minimumTTL, unsigned int minimumECSTTL, unsigned int maxNegativeAnswerTTL)
@@ -6039,12 +6039,12 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
     auto tempState = getValidationStatus(context, qname, false, qtype == QType::DS);
     if (tempState == vState::Secure) {
       LOG(context.prefix << qname << ": NXDOMAIN without a negative indication (missing SOA in authority) in a DNSSEC secure zone, going Bogus" << endl);
-      updateValidationState(context, qname, context.state, vState::BogusMissingNegativeIndication);
+      updateValidationState(context, context.state, vState::BogusMissingNegativeIndication);
     }
     else {
       /* we might not have validated any record, because we did get a NXDOMAIN without any SOA
          from an insecure zone, for example */
-      updateValidationState(context, qname, context.state, tempState);
+      updateValidationState(context, context.state, tempState);
     }
     return;
   }
@@ -6088,7 +6088,7 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
       }
       else {
         negEntry.d_validationState = recordState;
-        updateValidationState(context, qname, context.state, negEntry.d_validationState);
+        updateValidationState(context, context.state, negEntry.d_validationState);
       }
     }
 
