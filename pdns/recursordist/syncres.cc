@@ -5343,7 +5343,7 @@ vState SyncRes::checkWildcardProof(Context& context, const DNSName& name, const 
   return tmpState;
 }
 
-bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode) // // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lwr, const bool sendRDQuery, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode) // // NOLINT(readability-function-cognitive-complexity)
 {
   bool done = false;
   DNSName dnameTarget;
@@ -5368,7 +5368,7 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
       LOG(context.prefix << context.qname << ": Got negative caching indication for name '" << context.qname << "' (accept=" << rec.d_name.isPartOf(auth) << "), newtarget='" << newtarget << "'" << endl);
       // only add a SOA if we're not going anywhere after this
       if (newtarget.empty()) {
-        ret.push_back(rec);
+        context.returnRecords.push_back(rec);
       }
       negindic = true;
     }
@@ -5378,25 +5378,25 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
         if (!dnameOwner.empty()) { // We synthesize ourselves
           continue;
         }
-        ret.push_back(rec);
+        context.returnRecords.push_back(rec);
         if (auto content = getRR<CNAMERecordContent>(rec)) {
           newtarget = DNSName(content->getTarget());
         }
       }
       else if (rec.d_type == QType::DNAME && context.qname.isPartOf(rec.d_name)) { // DNAME
-        ret.push_back(rec);
+        context.returnRecords.push_back(rec);
         if (auto content = getRR<DNAMERecordContent>(rec)) {
           dnameOwner = rec.d_name;
           dnameTarget = content->getTarget();
           dnameTTL = rec.d_ttl;
           if (!newtarget.empty()) { // We had a CNAME before, remove it from ret so we don't cache it
-            ret.erase(std::remove_if(
-                        ret.begin(),
-                        ret.end(),
+            context.returnRecords.erase(std::remove_if(
+                        context.returnRecords.begin(),
+                        context.returnRecords.end(),
                         [&context](DNSRecord& dnsrecord) {
                           return (dnsrecord.d_place == DNSResourceRecord::ANSWER && dnsrecord.d_type == QType::CNAME && dnsrecord.d_name == context.qname);
                         }),
-                      ret.end());
+                      context.returnRecords.end());
           }
           try {
             newtarget = context.qname.makeRelative(dnameOwner) + dnameTarget;
@@ -5414,7 +5414,7 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
        proving that the exact name did not exist.
        Except if this is a NODATA answer because then we will gather the NXNSEC records later */
     else if (!negindic && (rec.d_type == QType::RRSIG || rec.d_type == QType::NSEC || rec.d_type == QType::NSEC3) && rec.d_place == DNSResourceRecord::AUTHORITY && (lwr.d_synthesizedFromWildcard.find(context.qname) != lwr.d_synthesizedFromWildcard.end())) {
-      ret.push_back(rec); // enjoy your DNSSEC
+      context.returnRecords.push_back(rec); // enjoy your DNSSEC
     }
     // for ANY answers we *must* have an authoritative answer, unless we are forwarding recursively
     else if (rec.d_place == DNSResourceRecord::ANSWER && rec.d_name == context.qname && (rec.d_type == context.qtype.getCode() || ((lwr.d_aabit || sendRDQuery) && context.qtype == QType::ANY))) {
@@ -5423,16 +5423,16 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
       done = true;
       rcode = RCode::NoError;
 
-      ret.push_back(rec);
+      context.returnRecords.push_back(rec);
     }
     else if ((rec.d_type == QType::RRSIG || rec.d_type == QType::NSEC || rec.d_type == QType::NSEC3) && rec.d_place == DNSResourceRecord::ANSWER) {
       if (rec.d_type != QType::RRSIG || rec.d_name == context.qname) {
-        ret.push_back(rec); // enjoy your DNSSEC
+        context.returnRecords.push_back(rec); // enjoy your DNSSEC
       }
       else if (rec.d_type == QType::RRSIG && context.qname.isPartOf(rec.d_name)) {
         auto rrsig = getRR<RRSIGRecordContent>(rec);
         if (rrsig != nullptr && rrsig->d_type == QType::DNAME) {
-          ret.push_back(rec);
+          context.returnRecords.push_back(rec);
         }
       }
     }
@@ -5482,7 +5482,7 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
         LOG(context.prefix << context.qname << ": Hang on! Got a redirect to '" << newtarget << "' already" << endl);
       }
       else {
-        ret.push_back(rec);
+        context.returnRecords.push_back(rec);
         negindic = true;
       }
     }
@@ -5495,7 +5495,7 @@ bool SyncRes::processRecords(Context& context, const DNSName& auth, LWResult& lw
     cnamerec.d_type = QType::CNAME;
     cnamerec.d_ttl = dnameTTL;
     cnamerec.setContent(std::make_shared<CNAMERecordContent>(CNAMERecordContent(newtarget)));
-    ret.push_back(std::move(cnamerec));
+    context.returnRecords.push_back(std::move(cnamerec));
   }
 
   /* If we have seen a proper denial, let's forget that we also had a referral for a DS query.
@@ -6152,7 +6152,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   DNSName newauth;
   DNSName newtarget;
 
-  bool done = processRecords(context, auth, lwr, sendRDQuery, context.returnRecords, nsset, newtarget, newauth, realreferral, negindic, *rcode);
+  bool done = processRecords(context, auth, lwr, sendRDQuery, nsset, newtarget, newauth, realreferral, negindic, *rcode);
 
   // If we both have a CNAME and an answer, let the CNAME take precedence. This *should* not happen
   // (because CNAMEs cannot co-exist with other records), but reality says otherwise. Other
