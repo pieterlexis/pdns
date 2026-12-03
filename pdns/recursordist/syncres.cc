@@ -646,7 +646,7 @@ void SyncRes::addAdditionals(Context& context, QType qtype, const vector<DNSReco
 }
 
 // The entry point for other code
-bool SyncRes::addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret)
+bool SyncRes::addAdditionals(Context& context, QType qtype)
 {
   // The additional records of interest
   std::vector<DNSRecord> additionals;
@@ -659,11 +659,12 @@ bool SyncRes::addAdditionals(Context& context, QType qtype, vector<DNSRecord>& r
   std::set<std::tuple<DNSName, QType, QType>> uniqueResults;
 
   bool additionalsNotInCache = false;
-  addAdditionals(context, qtype, ret, additionals, uniqueCalls, uniqueResults, 0, additionalsNotInCache);
+  Context additionalContext(context);
+  addAdditionals(additionalContext, qtype, additionalContext.returnRecords, additionals, uniqueCalls, uniqueResults, 0, additionalsNotInCache);
 
   for (auto& rec : additionals) {
     rec.d_place = DNSResourceRecord::ADDITIONAL;
-    ret.push_back(std::move(rec));
+    context.returnRecords.push_back(std::move(rec));
   }
   return additionalsNotInCache;
 }
@@ -759,10 +760,11 @@ int SyncRes::beginResolve(const DNSName& qname, const QType qtype, QClass qclass
   // Avoid calling addAdditionals() if we know we won't find anything
   auto luaLocal = g_luaconfs.getLocal();
   if (res == 0 && qclass == QClass::IN && luaLocal->allowAdditionalQTypes.find(qtype) != luaLocal->allowAdditionalQTypes.end()) {
-    bool additionalsNotInCache = addAdditionals(context, qtype, ret);
+    bool additionalsNotInCache = addAdditionals(context, qtype);
     if (additionalsNotInCache) {
       d_wasVariable = true;
     }
+    ret = context.returnRecords;
   }
   traceScope.close(res);
   return res;

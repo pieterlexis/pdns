@@ -700,7 +700,7 @@ private:
 
   void resolveAdditionals(Context& context, const DNSName& name, QType type, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache);
   void addAdditionals(Context& context, QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned int additionaldepth, bool& additionalsNotInCache);
-  bool addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret);
+  bool addAdditionals(Context& context, QType qtype);
 
   void updateQueryCounts(Context& context, const ComboAddress& address, bool doTCP, bool doDoT);
   static bool doDoTtoAuth(const DNSName& nameServer);
