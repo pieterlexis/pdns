@@ -1648,7 +1648,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
 
   // In the auth or recursive forward case, it does not make sense to do qname-minimization
   if (!getQNameMinimization() || isRecursiveForwardOrAuth(context.qname)) {
-    return doResolveNoQNameMinimization(context, ret, context.beenthere);
+    return doResolveNoQNameMinimization(context, ret);
   }
 
   // The qname minimization algorithm is a simplified version of the one in RFC 7816 (bis).
@@ -1685,7 +1685,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
     // might be records as the lookup found a CNAME chain, but the target is missing from the cache.
     // Case 3: an exception is thrown, in that case we're still interested in the (partial) results in retq.
     // This can e.g. happen on a too-long CNAME chain.
-    res = doResolveNoQNameMinimization(context, retq, context.beenthere, &fromCache, nullptr);
+    res = doResolveNoQNameMinimization(context, retq, &fromCache, nullptr);
   }
   catch (...) {
     ret.insert(ret.end(), std::make_move_iterator(retq.begin()), std::make_move_iterator(retq.end()));
@@ -1771,7 +1771,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       // Step 3 resolve
       if (child == context.qname) {
         LOG(context.prefix << context.qname << ": Step3 Going to do final resolve" << endl);
-        res = doResolveNoQNameMinimization(context, ret, context.beenthere);
+        res = doResolveNoQNameMinimization(context, ret);
         LOG(context.prefix << context.qname << ": Step3 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1787,7 +1787,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       }
       if (qmLoopDetected) {
         LOG(context.prefix << context.qname << ": Step4 loop detected as visited this child name already, fallback to no QM" << endl);
-        res = doResolveNoQNameMinimization(context, ret, context.beenthere);
+        res = doResolveNoQNameMinimization(context, ret);
         LOG(context.prefix << context.qname << ": Step4 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1801,7 +1801,9 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       Context aContext(context);
       aContext.qname = child;
       aContext.qtype = QType::A;
-      res = doResolveNoQNameMinimization(aContext, retq, context.beenthere, nullptr, &stopAtDelegation);
+      aContext.beenthere = context.beenthere;
+      res = doResolveNoQNameMinimization(aContext, retq, nullptr, &stopAtDelegation);
+      context.beenthere = aContext.beenthere;
       d_followCNAME = oldFollowCNAME;
       LOG(context.prefix << context.qname << ": Step4 Resolve " << child << "|A result is " << RCode::to_s(res) << "/" << retq.size() << "/" << stopAtDelegation << endl);
       if (stopAtDelegation == Stopped) {
@@ -1817,7 +1819,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
 
         auto oldEDE = context.extendedError;
         context.depth++;
-        res = doResolveNoQNameMinimization(context, ret, context.beenthere);
+        res = doResolveNoQNameMinimization(context, ret);
         context.depth--;
 
         if (res == RCode::NoError) {
@@ -1890,7 +1892,7 @@ bool haveFinalAnswer(const DNSName& qname, QType qtype, int res, const vector<DN
  * \param stopAtDelegation if non-nullptr and pointed-to value is Stop requests the callee to stop at a delegation, if so pointed-to value is set to Stopped
  * \return DNS RCODE or -1 (Error)
  */
-int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache, StopAtDelegation* stopAtDelegation) // NOLINT(readability-function-cognitive-complexity)
+int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, bool* fromCache, StopAtDelegation* stopAtDelegation) // NOLINT(readability-function-cognitive-complexity)
 {
   context.extendedError.reset();
   context.prefix = getPrefix(context.depth);
@@ -2070,10 +2072,10 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     // the two retries allow getBestNSNamesFromCache&co to reprime the root
     // hints, in case they ever go missing
     for (int tries = 0; tries < 2 && nsset.empty(); ++tries) {
-      subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet, beenthere); //  pass beenthere to both occasions
+      subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet, context.beenthere); //  pass beenthere to both occasions
     }
 
-    res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, beenthere, stopAtDelegation, nullptr);
+    res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, stopAtDelegation, nullptr);
 
     if (res == -1 && s_save_parent_ns_set) {
       // It did not work out, lets check if we have a saved parent NS set
@@ -2093,7 +2095,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       }
       if (!fallBack.empty()) {
         LOG(context.prefix << context.qname << ": Failure, but we have a saved parent NS set, trying that one" << endl);
-        res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, beenthere, stopAtDelegation, &fallBack);
+        res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, stopAtDelegation, &fallBack);
         if (res == 0) {
           // It did work out
           s_savedParentNSSet.lock()->inc(subdomain);
@@ -2195,7 +2197,7 @@ static bool collectAddresses(const vector<DNSRecord>& cset, vector<ComboAddress>
 
 /** This function explicitly goes out for A or AAAA addresses
  */
-vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS)
+vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, bool cacheOnly, unsigned int& addressQueriesForNS)
 {
   typedef vector<DNSRecord> res_t;
   typedef vector<ComboAddress> ret_t;
@@ -2233,11 +2235,13 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, se
       newContext1.depth = context.depth + 1;
       newContext1.qname = name;
       newContext1.qtype = QType::A;
+      newContext1.beenthere = context.beenthere;
       cset.clear();
       // Go out to get A's
-      if (s_doIPv4 && doResolveNoQNameMinimization(newContext1, cset, beenthere) == 0) { // this consults cache, OR goes out
+      if (s_doIPv4 && doResolveNoQNameMinimization(newContext1, cset) == 0) { // this consults cache, OR goes out
         collectAddresses<ARecordContent>(cset, ret);
       }
+      context.beenthere = newContext1.beenthere;
       if (s_doIPv6) { // s_doIPv6 **IMPLIES** pdns::isQueryLocalAddressFamilyEnabled(AF_INET6) returned true
         if (ret.empty()) {
           // We only go out immediately to find IPv6 records if we did not find any IPv4 ones.
@@ -2245,11 +2249,13 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, se
           newContext2.depth = context.depth + 1;
           newContext2.qname = name;
           newContext2.qtype = QType::AAAA;
-          if (doResolveNoQNameMinimization(newContext2, cset, beenthere) == 0) { // this consults cache, OR goes out
+          newContext2.beenthere = context.beenthere;
+          if (doResolveNoQNameMinimization(newContext2, cset) == 0) { // this consults cache, OR goes out
             if (collectAddresses<AAAARecordContent>(cset, ret)) {
               seenV6 = true;
             }
           }
+          context.beenthere = newContext2.beenthere;
         }
         else {
           // We have some IPv4 records, consult the cache, we might have encountered some IPv6 glue
@@ -3583,7 +3589,7 @@ static bool shouldNotThrottle(const DNSName* name, const ComboAddress* address)
   return false;
 }
 
-vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, std::vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
+vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, std::vector<std::pair<DNSName, float>>::const_iterator& tns, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
 {
   vector<ComboAddress> result;
 
@@ -3600,7 +3606,7 @@ vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, std::vect
     LOG(context.prefix << context.qname << ": Trying to resolve NS '" << tns->first << "' (" << 1 + tns - rnameservers.begin() << "/" << (unsigned int)rnameservers.size() << ")" << endl);
     const unsigned int oldOutQueries = d_outqueries;
     try {
-      result = getAddrs(context, tns->first, beenthere, cacheOnly, nretrieveAddressesForNS);
+      result = getAddrs(context, tns->first, cacheOnly, nretrieveAddressesForNS);
     }
     // Other exceptions should likely not throttle...
     catch (const ImmediateServFailException& ex) {
@@ -4883,7 +4889,9 @@ void SyncRes::rememberParentSetIfNeeded(Context& context, const DNSName& domain,
         const DNSName& name = content->getNS();
         set<GetBestNSAnswer> beenthereIgnored;
         unsigned int nretrieveAddressesForNSIgnored{};
-        auto addresses = getAddrs(context, name, beenthereIgnored, true, nretrieveAddressesForNSIgnored);
+        auto newContext(context);
+        newContext.beenthere.clear();
+        auto addresses = getAddrs(newContext, name, true, nretrieveAddressesForNSIgnored);
         entries.emplace(name, addresses);
       }
       else {
@@ -6224,7 +6232,7 @@ bool SyncRes::doDoTtoAuth(const DNSName& nameServer)
  */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet,
-                         vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
+                         vector<DNSRecord>& ret, StopAtDelegation* stopAtDelegation,
                          map<DNSName, vector<ComboAddress>>* fallBack)
 {
   auto luaconfsLocal = g_luaconfs.getLocal();
@@ -6332,7 +6340,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
         }
         if (remoteIPs.empty()) {
-          remoteIPs = retrieveAddressesForNS(context, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
+          remoteIPs = retrieveAddressesForNS(context, tns, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
         }
 
         if (remoteIPs.empty()) {

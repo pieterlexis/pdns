@@ -711,7 +711,7 @@ private:
   void updateQueryCounts(Context& context, const ComboAddress& address, bool doTCP, bool doDoT);
   static bool doDoTtoAuth(const DNSName& nameServer);
   int doResolveAt(Context& context, NsSet& nameservers, DNSName auth, bool flawedNSSet, vector<DNSRecord>& ret,
-                  set<GetBestNSAnswer>& beenthere, StopAtDelegation* stopAtDelegation,
+                  StopAtDelegation* stopAtDelegation,
                   std::map<DNSName, std::vector<ComboAddress>>* fallback);
   void ednsStats(Context& context, std::optional<Netmask>& ednsmask);
   void incTimeoutStats(const ComboAddress& remoteIP);
@@ -720,7 +720,7 @@ private:
   bool processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
   int doResolve(Context& context, vector<DNSRecord>& ret);
-  int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
+  int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(Context& context, const AuthDomain& domain, vector<DNSRecord>& ret, int& res);
   bool doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res);
   static bool isRecursiveForwardOrAuth(const DNSName& name);
@@ -736,14 +736,14 @@ private:
   vector<ComboAddress> shuffleForwardSpeed(Context& context, const vector<ComboAddress>& rnameservers, bool wasRd);
   static bool moreSpecificThan(const DNSName& lhs, const DNSName& rhs);
   void selectNSOnSpeed(Context& context, const DNSName& nsName, vector<ComboAddress>& ret);
-  vector<ComboAddress> getAddrs(Context& context, const DNSName& name, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
+  vector<ComboAddress> getAddrs(Context& context, const DNSName& name, bool cacheOnly, unsigned int& addressQueriesForNS);
 
   bool nameserversBlockedByRPZ(const DNSFilterEngine& dfe, const NsSet& nameservers);
   bool nameserverIPBlockedByRPZ(const DNSFilterEngine& dfe, const ComboAddress&);
   void checkMaxQperQ(const DNSName& qname) const;
   bool throttledOrBlocked(Context& context, const ComboAddress& remoteIP, bool pierceDontQuery);
 
-  vector<ComboAddress> retrieveAddressesForNS(Context& context, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
+  vector<ComboAddress> retrieveAddressesForNS(Context& context, vector<std::pair<DNSName, float>>::const_iterator& tns, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
 
   void sanitizeRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery);
   void sanitizeRecordsPass2(Context& context, LWResult& lwr, const DNSName& auth, std::unordered_set<DNSName>& allowedAnswerNames, std::unordered_set<DNSName>& allowedAdditionals, bool cnameSeen, bool acceptDelegation, std::vector<bool>& skipvec, unsigned int& skipCount);
