@@ -730,8 +730,8 @@ private:
   void getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain = std::nullopt);
   DNSName getBestNSNamesFromCache(Context& context, const DNSName& domain, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere);
 
-  vector<std::pair<DNSName, float>> shuffleInSpeedOrder(Context& context, const DNSName& qname, NsSet& nameservers);
-  vector<ComboAddress> shuffleForwardSpeed(Context& context, const DNSName& qname, const vector<ComboAddress>& rnameservers, bool wasRd);
+  vector<std::pair<DNSName, float>> shuffleInSpeedOrder(Context& context, NsSet& nameservers);
+  vector<ComboAddress> shuffleForwardSpeed(Context& context, const vector<ComboAddress>& rnameservers, bool wasRd);
   static bool moreSpecificThan(const DNSName& lhs, const DNSName& rhs);
   void selectNSOnSpeed(Context& context, const DNSName& qname, vector<ComboAddress>& ret);
   vector<ComboAddress> getAddrs(Context& context, const DNSName& qname, set<GetBestNSAnswer>& beenthere, bool cacheOnly, unsigned int& addressQueriesForNS);
