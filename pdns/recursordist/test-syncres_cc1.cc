@@ -1,5 +1,7 @@
 #ifndef BOOST_TEST_DYN_LINK
 #define BOOST_TEST_DYN_LINK
+#include "qtype.hh"
+#include "syncres.hh"
 #endif
 
 #include <boost/test/unit_test.hpp>
@@ -528,9 +530,12 @@ BOOST_AUTO_TEST_CASE(test_all_nss_down)
   BOOST_CHECK_EQUAL(downServers.size(), 4U);
 
   time_t now = sr->getNow().tv_sec;
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
     BOOST_CHECK_EQUAL(SyncRes::getServerFailsCount(server), 1U);
-    BOOST_CHECK(SyncRes::isThrottled(now, server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, now, server));
   }
 }
 
@@ -575,9 +580,12 @@ BOOST_AUTO_TEST_CASE(test_all_nss_network_error)
   BOOST_CHECK_EQUAL(downServers.size(), 4U);
 
   time_t now = sr->getNow().tv_sec;
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
     BOOST_CHECK_EQUAL(SyncRes::getServerFailsCount(server), 1U);
-    BOOST_CHECK(SyncRes::isThrottled(now, server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, now, server));
   }
 }
 
@@ -618,8 +626,11 @@ BOOST_AUTO_TEST_CASE(test_all_nss_send_tc_then_garbage_over_tcp)
   BOOST_CHECK_EQUAL(ret.size(), 0U);
   BOOST_CHECK_EQUAL(downServers.size(), 2U);
 
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
-    BOOST_CHECK(SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, time(nullptr), server));
     BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName("a.gtld-servers.net."), server), 1000000U);
   }
 }
@@ -661,8 +672,11 @@ BOOST_AUTO_TEST_CASE(test_all_nss_send_garbage_over_udp)
   /* two queries with EDNS, that's it */
   BOOST_CHECK_EQUAL(queriesCount, 2U);
 
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
-    BOOST_CHECK(SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, time(nullptr), server));
     BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName("a.gtld-servers.net."), server), 1000000U);
     BOOST_CHECK_EQUAL(SyncRes::getEDNSStatus(server), SyncRes::EDNSStatus::EDNSIGNORANT);
   }
@@ -704,9 +718,12 @@ BOOST_AUTO_TEST_CASE(test_regular_ns_send_refused)
   BOOST_CHECK_EQUAL(downServers.size(), 2U);
   BOOST_CHECK_EQUAL(queriesCount, 2U);
 
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
     /* same as any other server */
-    BOOST_CHECK(SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, time(nullptr), server));
     BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName("a.gtld-servers.net."), server), 0U);
     BOOST_CHECK_EQUAL(SyncRes::getEDNSStatus(server), SyncRes::EDNSStatus::EDNSOK);
   }
@@ -754,10 +771,13 @@ BOOST_AUTO_TEST_CASE(test_forward_ns_send_refused)
   BOOST_CHECK_EQUAL(downServers.size(), 2U);
   BOOST_CHECK_EQUAL(queriesCount, 2U);
 
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : forwardedNSs) {
     BOOST_CHECK_EQUAL(downServers.count(server), 1U);
     /* same as any other server */
-    BOOST_CHECK(SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+    BOOST_CHECK(SyncRes::isThrottled(context, time(nullptr), server));
     BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName("a.gtld-servers.net."), server), 0U);
     BOOST_CHECK_EQUAL(SyncRes::getEDNSStatus(server), SyncRes::EDNSStatus::EDNSOK);
   }
@@ -805,11 +825,14 @@ BOOST_AUTO_TEST_CASE(test_forward_ns_send_servfail)
   BOOST_CHECK_EQUAL(downServers.size(), 2U);
   BOOST_CHECK_EQUAL(queriesCount, 2U);
 
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : forwardedNSs) {
     BOOST_CHECK_EQUAL(downServers.count(server), 1U);
     /* on servfail from a server we forward to we only increase the NS speed so
        that a different server might be tried instead, but we don't throttle */
-    BOOST_CHECK(!SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+    BOOST_CHECK(!SyncRes::isThrottled(context, time(nullptr), server));
     BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName(server.toStringWithPort()), server), 1000000U);
     BOOST_CHECK_EQUAL(SyncRes::getEDNSStatus(server), SyncRes::EDNSStatus::EDNSOK);
   }
@@ -860,9 +883,13 @@ BOOST_AUTO_TEST_CASE(test_forward_ns_send_servfail_same)
 
   const auto& server = forwardedNSs.at(0);
   BOOST_CHECK_EQUAL(downServers.count(server), 1U);
+
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   /* on servfail from a server we forward to we only increase the NS speed so
      that a different server might be tried instead, but we don't throttle */
-  BOOST_CHECK(!SyncRes::isThrottled(time(nullptr), server, target, QType::A));
+  BOOST_CHECK(!SyncRes::isThrottled(context, time(nullptr), server));
   BOOST_CHECK_EQUAL(SyncRes::getNSSpeed(DNSName(server.toStringWithPort()), server), 1000000U);
   BOOST_CHECK_EQUAL(SyncRes::getEDNSStatus(server), SyncRes::EDNSStatus::EDNSOK);
 }
@@ -971,9 +998,12 @@ BOOST_AUTO_TEST_CASE(test_os_limit_errors)
 
   /* Error is reported as "OS limit error" (-2) so the servers should _NOT_ be marked down */
   time_t now = sr->getNow().tv_sec;
+  SyncRes::Context context;
+  context.qname = target;
+  context.qtype = QType::A;
   for (const auto& server : downServers) {
     BOOST_CHECK_EQUAL(SyncRes::getServerFailsCount(server), 0U);
-    BOOST_CHECK(!SyncRes::isThrottled(now, server, target, QType::A));
+    BOOST_CHECK(!SyncRes::isThrottled(context, now, server));
   }
 }
 

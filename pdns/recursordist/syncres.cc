@@ -1227,9 +1227,9 @@ void SyncRes::clearThrottle()
   s_throttle.lock()->clear();
 }
 
-bool SyncRes::isThrottled(time_t now, const ComboAddress& server, const DNSName& target, QType qtype)
+bool SyncRes::isThrottled(Context& context, time_t now, const ComboAddress& server)
 {
-  return s_throttle.lock()->shouldThrottle(now, std::tuple(server, target, qtype));
+  return s_throttle.lock()->shouldThrottle(now, std::tuple(server, context.qname, context.qtype));
 }
 
 bool SyncRes::isThrottled(time_t now, const ComboAddress& server)
@@ -3653,16 +3653,16 @@ void SyncRes::checkMaxQperQ(const DNSName& qname) const
   }
 }
 
-bool SyncRes::throttledOrBlocked(Context& context, const ComboAddress& remoteIP, const DNSName& qname, const QType qtype, bool pierceDontQuery)
+bool SyncRes::throttledOrBlocked(Context& context, const ComboAddress& remoteIP, bool pierceDontQuery)
 {
   if (isThrottled(d_now.tv_sec, remoteIP)) {
-    LOG(context.prefix << qname << ": Server throttled " << endl);
+    LOG(context.prefix << context.qname << ": Server throttled " << endl);
     t_Counters.at(rec::Counter::throttledqueries)++;
     d_throttledqueries++;
     return true;
   }
-  if (isThrottled(d_now.tv_sec, remoteIP, qname, qtype)) {
-    LOG(context.prefix << qname << ": Query throttled " << remoteIP.toString() << ", " << qname << "; " << qtype << endl);
+  if (isThrottled(context, d_now.tv_sec, remoteIP)) {
+    LOG(context.prefix << context.qname << ": Query throttled " << remoteIP.toString() << ", " << context.qname << "; " << context.qtype << endl);
     t_Counters.at(rec::Counter::throttledqueries)++;
     d_throttledqueries++;
     return true;
@@ -3670,21 +3670,21 @@ bool SyncRes::throttledOrBlocked(Context& context, const ComboAddress& remoteIP,
   if (!pierceDontQuery && s_dontQuery && s_dontQuery->match(&remoteIP)) {
     // We could have retrieved an NS from the cache in a forwarding domain
     // Even in the case of !pierceDontQuery we still want to allow that NS
-    DNSName forwardCandidate(qname);
+    DNSName forwardCandidate(context.qname);
     auto iter = getBestAuthZone(&forwardCandidate);
     if (iter == t_sstorage.domainmap->end()) {
-      LOG(context.prefix << qname << ": Not sending query to " << remoteIP.toString() << ", blocked by 'dont-query' setting" << endl);
+      LOG(context.prefix << context.qname << ": Not sending query to " << remoteIP.toString() << ", blocked by 'dont-query' setting" << endl);
       t_Counters.at(rec::Counter::dontqueries)++;
       return true;
     }
     // The name (from the cache) is forwarded, but is it forwarded to an IP in known forwarders?
     const auto& ips = iter->second.d_servers;
     if (std::find(ips.cbegin(), ips.cend(), remoteIP) == ips.cend()) {
-      LOG(context.prefix << qname << ": Not sending query to " << remoteIP.toString() << ", blocked by 'dont-query' setting" << endl);
+      LOG(context.prefix << context.qname << ": Not sending query to " << remoteIP.toString() << ", blocked by 'dont-query' setting" << endl);
       t_Counters.at(rec::Counter::dontqueries)++;
       return true;
     }
-    LOG(context.prefix << qname << ": Sending query to " << remoteIP.toString() << ", blocked by 'dont-query' but a forwarding/auth case" << endl);
+    LOG(context.prefix << context.qname << ": Sending query to " << remoteIP.toString() << ", blocked by 'dont-query' but a forwarding/auth case" << endl);
   }
   return false;
 }
@@ -6378,7 +6378,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
           LOG(context.prefix << context.qname << ": Trying IP " << remoteIP->toStringWithPort() << ", asking '" << context.qname << "|" << context.qtype << "'" << endl);
 
-          if (throttledOrBlocked(context, *remoteIP, context.qname, context.qtype, pierceDontQuery)) {
+          if (throttledOrBlocked(context, *remoteIP, pierceDontQuery)) {
             // As d_throttledqueries might be increased, check the max-qperq condition
             checkMaxQperQ(context.qname);
             continue;
