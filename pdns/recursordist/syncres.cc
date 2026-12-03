@@ -1723,7 +1723,9 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
     for (int tries = 0; tries < 2 && bestns.empty(); ++tries) {
       bool flawedNSSet = false;
       set<GetBestNSAnswer> beenthereIgnored;
-      getBestNSFromCache(context, nsdomain, bestns, &flawedNSSet, beenthereIgnored, forwarded ? std::make_optional(fwdomain) : std::nullopt);
+      Context newContext(context);
+      newContext.beenthere.clear();
+      getBestNSFromCache(newContext, nsdomain, bestns, &flawedNSSet, forwarded ? std::make_optional(fwdomain) : std::nullopt);
       if (forwarded) {
         break;
       }
@@ -2072,7 +2074,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     // the two retries allow getBestNSNamesFromCache&co to reprime the root
     // hints, in case they ever go missing
     for (int tries = 0; tries < 2 && nsset.empty(); ++tries) {
-      subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet, context.beenthere); //  pass beenthere to both occasions
+      subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet);
     }
 
     res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, stopAtDelegation, nullptr);
@@ -2310,7 +2312,7 @@ bool SyncRes::canUseRecords(Context& context, const DNSName& name, QType type, v
   return true;
 }
 
-void SyncRes::getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
+void SyncRes::getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
 {
   DNSName subdomain(domain);
   bestns.clear();
@@ -2411,13 +2413,13 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& domain, vector
           }
         }
 
-        auto insertionPair = beenthere.insert(std::move(answer));
+        auto insertionPair = context.beenthere.insert(std::move(answer));
         if (!insertionPair.second) {
           brokeloop = true;
           LOG(context.prefix << context.qname << ": We have NS in cache for '" << subdomain << "' but part of LOOP (already seen " << insertionPair.first->qname << ")! Trying less specific NS" << endl);
           ;
           if (doLog()) {
-            for (auto j = beenthere.begin(); j != beenthere.end(); ++j) {
+            for (auto j = context.beenthere.begin(); j != context.beenthere.end(); ++j) {
               bool neo = (j == insertionPair.first);
               LOG(context.prefix << context.qname << ": Beenthere" << (neo ? "*" : "") << ": " << j->qname << "|" << DNSRecordContent::NumberToType(j->qtype) << " (" << (unsigned int)j->bestns.size() << ")" << endl);
             }
@@ -2463,7 +2465,7 @@ SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* name)
 }
 
 /** doesn't actually do the work, leaves that to getBestNSFromCache */
-DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& domain, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere)
+DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& domain, NsSet& nsset, bool* flawedNSSet)
 {
   DNSName authOrForwDomain(domain);
 
@@ -2489,7 +2491,7 @@ DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& domain
   // a better NS
   vector<DNSRecord> bestns;
   DNSName nsFromCacheDomain(g_rootdnsname);
-  getBestNSFromCache(context, domain, bestns, flawedNSSet, beenthere);
+  getBestNSFromCache(context, domain, bestns, flawedNSSet);
 
   // Pick up the auth domain
   for (const auto& nsRecord : bestns) {
