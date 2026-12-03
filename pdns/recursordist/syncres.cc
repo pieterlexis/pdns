@@ -3505,7 +3505,7 @@ void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, boo
           // TODO: figure out if we indeed require a new context
           Context newContext(context);
           newContext.reset();
-          handleNewTarget(newContext, context.qname, content->getTarget(), context.qtype, ret, rcode, {});
+          handleNewTarget(newContext, content->getTarget(), ret, rcode, {});
         }
       }
     }
@@ -5882,17 +5882,17 @@ bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<N
   return true;
 }
 
-void SyncRes::handleNewTarget(Context& context, const DNSName& qname, const DNSName& newtarget, const QType qtype, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer)
+void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer)
 {
-  if (newtarget == qname) {
-    LOG(context.prefix << qname << ": Status=got a CNAME referral to self, returning SERVFAIL" << endl);
+  if (newtarget == context.qname) {
+    LOG(context.prefix << context.qname << ": Status=got a CNAME referral to self, returning SERVFAIL" << endl);
     ret.clear();
     rcode = RCode::ServFail;
     return;
   }
-  if (newtarget.isPartOf(qname)) {
+  if (newtarget.isPartOf(context.qname)) {
     // a.b.c. CNAME x.a.b.c will go to great depths with QM on
-    LOG(context.prefix << qname << ": Status=got a CNAME referral to child, disabling QM" << endl);
+    LOG(context.prefix << context.qname << ": Status=got a CNAME referral to child, disabling QM" << endl);
     setQNameMinimization(false);
   }
 
@@ -5904,19 +5904,19 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& qname, const DNSN
   // Check to see if we already have seen the new target as a previous target or that the chain is too long
   const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newtarget, ret);
   if (CNAMELoop) {
-    LOG(context.prefix << qname << ": Status=got a CNAME referral that causes a loop, returning SERVFAIL" << endl);
+    LOG(context.prefix << context.qname << ": Status=got a CNAME referral that causes a loop, returning SERVFAIL" << endl);
     ret.clear();
     rcode = RCode::ServFail;
     return;
   }
   if (numCNAMEs > s_max_CNAMES_followed) {
-    LOG(context.prefix << qname << ": Status=got a CNAME referral, but chain too long, returning SERVFAIL" << endl);
+    LOG(context.prefix << context.qname << ": Status=got a CNAME referral, but chain too long, returning SERVFAIL" << endl);
     rcode = RCode::ServFail;
     return;
   }
 
-  if (qtype == QType::DS || qtype == QType::DNSKEY) {
-    LOG(context.prefix << qname << ": Status=got a CNAME referral, but we are looking for a DS or DNSKEY" << endl);
+  if (context.qtype == QType::DS || context.qtype == QType::DNSKEY) {
+    LOG(context.prefix << context.qname << ": Status=got a CNAME referral, but we are looking for a DS or DNSKEY" << endl);
 
     if (d_doDNSSEC) {
       addNXNSECS(ret, recordsFromAnswer);
@@ -5926,15 +5926,15 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& qname, const DNSN
     return;
   }
 
-  LOG(context.prefix << qname << ": Status=got a CNAME referral, starting over with " << newtarget << endl);
+  LOG(context.prefix << context.qname << ": Status=got a CNAME referral, starting over with " << newtarget << endl);
 
   set<GetBestNSAnswer> beenthere;
   Context cnameContext;
   cnameContext.depth = context.depth + 1;
   cnameContext.qname = newtarget;
-  cnameContext.qtype = qtype;
+  cnameContext.qtype = context.qtype;
   rcode = doResolve(cnameContext, ret, beenthere);
-  LOG(context.prefix << qname << ": Updating validation state for response to " << qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
+  LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
   updateValidationState(context, context.state, cnameContext.state);
 }
 
@@ -6154,7 +6154,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(context, context.qname, newtarget, context.qtype.getCode(), ret, *rcode, lwr.d_records);
+    handleNewTarget(context, newtarget, ret, *rcode, lwr.d_records);
     return true;
   }
 

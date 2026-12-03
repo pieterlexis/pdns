@@ -773,7 +773,7 @@ private:
   void initZoneCutsFromTA(Context& context, const DNSName& from);
   size_t countSupportedDS(Context& context, const dsset_t& dsSet);
 
-  void handleNewTarget(Context& context, const DNSName& qname, const DNSName& newtarget, QType qtype, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer);
+  void handleNewTarget(Context& context, const DNSName& newtarget, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer);
 
   void handlePolicyHit(Context& context, vector<DNSRecord>& ret, bool& done, int& rcode);
   unsigned int getAdjustedRecursionBound() const;
