@@ -3540,7 +3540,7 @@ void SyncRes::handlePolicyHit(Context& context, bool& done, int& rcode)
 
       if (dnsRecord.d_name == context.qname && dnsRecord.d_type == QType::CNAME && context.qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
-          handleNewTarget(context, content->getTarget(), context.returnRecords, rcode, {});
+          handleNewTarget(context, content->getTarget(), rcode, {});
         }
       }
     }
@@ -5917,11 +5917,11 @@ bool SyncRes::doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<N
   return true;
 }
 
-void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer)
+void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer)
 {
   if (newtarget == context.qname) {
     LOG(context.prefix << context.qname << ": Status=got a CNAME referral to self, returning SERVFAIL" << endl);
-    ret.clear();
+    context.returnRecords.clear();
     rcode = RCode::ServFail;
     return;
   }
@@ -5937,10 +5937,10 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, std::v
   }
 
   // Check to see if we already have seen the new target as a previous target or that the chain is too long
-  const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newtarget, ret);
+  const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newtarget, context.returnRecords);
   if (CNAMELoop) {
     LOG(context.prefix << context.qname << ": Status=got a CNAME referral that causes a loop, returning SERVFAIL" << endl);
-    ret.clear();
+    context.returnRecords.clear();
     rcode = RCode::ServFail;
     return;
   }
@@ -5954,7 +5954,7 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, std::v
     LOG(context.prefix << context.qname << ": Status=got a CNAME referral, but we are looking for a DS or DNSKEY" << endl);
 
     if (d_doDNSSEC) {
-      addNXNSECS(ret, recordsFromAnswer);
+      addNXNSECS(context.returnRecords, recordsFromAnswer);
     }
 
     rcode = RCode::NoError;
@@ -5967,7 +5967,7 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, std::v
   cnameContext.depth = context.depth + 1;
   cnameContext.qname = newtarget;
   cnameContext.qtype = context.qtype;
-  rcode = doResolve(cnameContext, ret);
+  rcode = doResolve(cnameContext, context.returnRecords);
   LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
   updateValidationState(context, context.state, cnameContext.state);
 }
@@ -6188,7 +6188,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(context, newtarget, context.returnRecords, *rcode, lwr.d_records);
+    handleNewTarget(context, newtarget, *rcode, lwr.d_records);
     return true;
   }
 
