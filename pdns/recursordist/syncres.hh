@@ -771,7 +771,7 @@ private:
 
   void handleNewTarget(Context& context, const DNSName& newtarget, std::vector<DNSRecord>& ret, int& rcode, const std::vector<DNSRecord>& recordsFromAnswer);
 
-  void handlePolicyHit(Context& context, vector<DNSRecord>& ret, bool& done, int& rcode);
+  void handlePolicyHit(Context& context, bool& done, int& rcode);
   unsigned int getAdjustedRecursionBound() const;
 
   vState checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int wildcardLabelsCount);

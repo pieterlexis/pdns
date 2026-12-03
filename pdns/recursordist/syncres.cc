@@ -1639,7 +1639,11 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
       bool done = false;
       int rcode = RCode::NoError;
-      handlePolicyHit(context, ret, done, rcode);
+      // XXX: temp
+      context.returnRecords = ret;
+      handlePolicyHit(context, done, rcode);
+      // XXX: temp
+      ret = context.returnRecords;
       if (done) {
         return rcode;
       }
@@ -1987,7 +1991,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, ret, done, res);
+          // XXX: temp
+          context.returnRecords = ret;
+          handlePolicyHit(context, done, res);
+          // XXX: temp
+          ret = context.returnRecords;
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -2017,7 +2025,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, ret, done, res);
+          // XXX: temp
+          context.returnRecords = ret;
+          handlePolicyHit(context, done, res);
+          // XXX: temp
+          ret = context.returnRecords;
         }
       }
 
@@ -2045,7 +2057,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, ret, done, res);
+          // XXX: temp
+          context.returnRecords = ret;
+          handlePolicyHit(context, done, res);
+          // XXX: temp
+          ret = context.returnRecords;
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -2124,7 +2140,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
         mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
         bool done = false;
-        handlePolicyHit(context, ret, done, res);
+        // XXX: temp
+        context.returnRecords = ret;
+        handlePolicyHit(context, done, res);
+        // XXX: temp
+        ret = context.returnRecords;
       }
     }
 
@@ -3452,7 +3472,7 @@ static void removeConflictingRecord(std::vector<DNSRecord>& records, const DNSNa
   }
 }
 
-void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, bool& done, int& rcode)
+void SyncRes::handlePolicyHit(Context& context, bool& done, int& rcode)
 {
   if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, context.qname, context.qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
     /* reset to no match */
@@ -3480,22 +3500,22 @@ void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, boo
     throw ImmediateQueryDropException();
 
   case DNSFilterEngine::PolicyKind::NXDOMAIN:
-    ret.clear();
-    d_appliedPolicy.addSOAtoRPZResult(ret);
+    context.returnRecords.clear();
+    d_appliedPolicy.addSOAtoRPZResult(context.returnRecords);
     rcode = RCode::NXDomain;
     done = true;
     return;
 
   case DNSFilterEngine::PolicyKind::NODATA:
-    ret.clear();
-    d_appliedPolicy.addSOAtoRPZResult(ret);
+    context.returnRecords.clear();
+    d_appliedPolicy.addSOAtoRPZResult(context.returnRecords);
     rcode = RCode::NoError;
     done = true;
     return;
 
   case DNSFilterEngine::PolicyKind::Truncate:
     if (!d_queryReceivedOverTCP) {
-      ret.clear();
+      context.returnRecords.clear();
       rcode = RCode::NoError;
       // Exception handling code in pdns_recursor clears ret as well, so no use to
       // fill it here.
@@ -3504,27 +3524,27 @@ void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, boo
     return;
 
   case DNSFilterEngine::PolicyKind::Custom: {
-    if (rpzHitShouldReplaceContent(context.qname, context.qtype, ret)) {
-      ret.clear();
+    if (rpzHitShouldReplaceContent(context.qname, context.qtype, context.returnRecords)) {
+      context.returnRecords.clear();
     }
 
     rcode = RCode::NoError;
     done = true;
     auto spoofed = d_appliedPolicy.getCustomRecords(context.qname, context.qtype);
     for (auto& dnsRecord : spoofed) {
-      removeConflictingRecord(ret, dnsRecord.d_name, dnsRecord.d_type);
+      removeConflictingRecord(context.returnRecords, dnsRecord.d_name, dnsRecord.d_type);
     }
 
     for (auto& dnsRecord : spoofed) {
-      ret.push_back(dnsRecord);
+      context.returnRecords.push_back(dnsRecord);
 
       if (dnsRecord.d_name == context.qname && dnsRecord.d_type == QType::CNAME && context.qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
-          handleNewTarget(context, content->getTarget(), ret, rcode, {});
+          handleNewTarget(context, content->getTarget(), context.returnRecords, rcode, {});
         }
       }
     }
-    d_appliedPolicy.addSOAtoRPZResult(ret);
+    d_appliedPolicy.addSOAtoRPZResult(context.returnRecords);
   }
   }
 }
