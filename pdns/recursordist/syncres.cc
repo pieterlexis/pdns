@@ -3587,7 +3587,7 @@ static bool shouldNotThrottle(const DNSName* name, const ComboAddress* address)
   return false;
 }
 
-vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, const DNSName& qname, std::vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
+vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, std::vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& /* flawedNSSet */, bool cacheOnly, unsigned int& nretrieveAddressesForNS)
 {
   vector<ComboAddress> result;
 
@@ -3596,12 +3596,12 @@ vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, const DNS
     if (s_nonresolvingnsmaxfails > 0) {
       nonresolvingfails = s_nonresolving.lock()->value(tns->first);
       if (nonresolvingfails >= s_nonresolvingnsmaxfails) {
-        LOG(context.prefix << qname << ": NS " << tns->first << " in non-resolving map, skipping" << endl);
+        LOG(context.prefix << context.qname << ": NS " << tns->first << " in non-resolving map, skipping" << endl);
         return result;
       }
     }
 
-    LOG(context.prefix << qname << ": Trying to resolve NS '" << tns->first << "' (" << 1 + tns - rnameservers.begin() << "/" << (unsigned int)rnameservers.size() << ")" << endl);
+    LOG(context.prefix << context.qname << ": Trying to resolve NS '" << tns->first << "' (" << 1 + tns - rnameservers.begin() << "/" << (unsigned int)rnameservers.size() << ")" << endl);
     const unsigned int oldOutQueries = d_outqueries;
     try {
       result = getAddrs(context, tns->first, beenthere, cacheOnly, nretrieveAddressesForNS);
@@ -3629,7 +3629,7 @@ vector<ComboAddress> SyncRes::retrieveAddressesForNS(Context& context, const DNS
     pierceDontQuery = false;
   }
   else {
-    LOG(context.prefix << qname << ": Domain has hardcoded nameserver");
+    LOG(context.prefix << context.qname << ": Domain has hardcoded nameserver");
 
     if (nameservers[tns->first].first.size() > 1) {
       LOG("s");
@@ -6339,7 +6339,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           }
         }
         if (remoteIPs.empty()) {
-          remoteIPs = retrieveAddressesForNS(context, context.qname, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
+          remoteIPs = retrieveAddressesForNS(context, tns, beenthere, rnameservers, nameservers, sendRDQuery, pierceDontQuery, flawedNSSet, cacheOnly, addressQueriesForNS);
         }
 
         if (remoteIPs.empty()) {
