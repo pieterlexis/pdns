@@ -4900,7 +4900,7 @@ void SyncRes::rememberParentSetIfNeeded(Context& context, const DNSName& domain,
   }
 }
 
-RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& qname, const QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool rdQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state) // NOLINT(readability-function-cognitive-complexity)
+RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool rdQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state) // NOLINT(readability-function-cognitive-complexity)
 {
   bool wasForwardRecurse = wasForwarded && rdQuery;
 
@@ -4932,11 +4932,11 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
   // reap all answers from this packet that are acceptable
   for (auto& rec : lwr.d_records) {
     if (rec.d_type == QType::OPT) {
-      LOG(context.prefix << qname << ": OPT answer '" << rec.d_name << "' from '" << auth << "' nameservers" << endl);
+      LOG(context.prefix << context.qname << ": OPT answer '" << rec.d_name << "' from '" << auth << "' nameservers" << endl);
       continue;
     }
 
-    LOG(context.prefix << qname << ": Accept answer '" << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << "|" << rec.getContent()->getZoneRepresentation() << "' from '" << auth << "' nameservers? ttl=" << rec.d_ttl << ", place=" << (int)rec.d_place << " ");
+    LOG(context.prefix << context.qname << ": Accept answer '" << rec.d_name << "|" << DNSRecordContent::NumberToType(rec.d_type) << "|" << rec.getContent()->getZoneRepresentation() << "' from '" << auth << "' nameservers? ttl=" << rec.d_ttl << ", place=" << (int)rec.d_place << " ");
 
     // We called sanitizeRecords before, so all ANY, non-IN and non-aa/non-forwardrecurse answer records are already removed
 
@@ -5031,7 +5031,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
     }
 
     if (tCacheEntry->first.type != QType::NSEC && tCacheEntry->first.type != QType::NSEC3) {
-      if (isCNAMEAnswer && (tCacheEntry->first.place != DNSResourceRecord::ANSWER || tCacheEntry->first.type != QType::CNAME || tCacheEntry->first.name != qname)) {
+      if (isCNAMEAnswer && (tCacheEntry->first.place != DNSResourceRecord::ANSWER || tCacheEntry->first.type != QType::CNAME || tCacheEntry->first.name != context.qname)) {
         /*
           rfc2181 states:
           Note that the answer section of an authoritative answer normally
@@ -5045,7 +5045,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
         tCacheEntry->second.isAuth = false;
         tCacheEntry->second.expectSignature = false;
       }
-      if (isDNAMEAnswer && (tCacheEntry->first.place != DNSResourceRecord::ANSWER || tCacheEntry->first.type != QType::DNAME || !qname.isPartOf(tCacheEntry->first.name))) {
+      if (isDNAMEAnswer && (tCacheEntry->first.place != DNSResourceRecord::ANSWER || tCacheEntry->first.type != QType::DNAME || !context.qname.isPartOf(tCacheEntry->first.name))) {
         /* see above */
         tCacheEntry->second.isAuth = false;
         tCacheEntry->second.expectSignature = false;
@@ -5060,7 +5060,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
          even after the delegation is gone from the parent.
          So let's just do nothing with them, we can fetch them directly if we need them.
       */
-      LOG(context.prefix << qname << ": Skipping authority NS from '" << auth << "' nameservers in CNAME/DNAME answer " << tCacheEntry->first.name << "|" << DNSRecordContent::NumberToType(tCacheEntry->first.type) << endl);
+      LOG(context.prefix << context.qname << ": Skipping authority NS from '" << auth << "' nameservers in CNAME/DNAME answer " << tCacheEntry->first.name << "|" << DNSRecordContent::NumberToType(tCacheEntry->first.type) << endl);
       continue;
     }
 
@@ -5108,7 +5108,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
 
       bool doCache = true;
       if (!tCacheEntry->second.isAuth && seenBogusRRSet && (tCacheEntry->first.type != QType::NS && tCacheEntry->first.type != QType::A && tCacheEntry->first.type != QType::AAAA)) {
-        LOG(context.prefix << qname << ": Not caching non-authoritative rrsets received with Bogus answer" << endl);
+        LOG(context.prefix << context.qname << ": Not caching non-authoritative rrsets received with Bogus answer" << endl);
         doCache = false;
       }
       if (doCache && tCacheEntry->first.place == DNSResourceRecord::ANSWER && ednsmask) {
@@ -5226,7 +5226,7 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
   // The primary loop determined if we want to take the NSEC(3) records
   if (insertIntoAggressiveCache && lwr.d_seenSOA.has_value()) {
     for (const auto& entry : aggrCacheRecords) {
-      g_aggressiveNSECCache->insertNSEC(*lwr.d_seenSOA, entry.first.name, entry.second.records.at(0), entry.second.signatures, entry.first.type == QType::NSEC3, qname, qtype);
+      g_aggressiveNSECCache->insertNSEC(*lwr.d_seenSOA, entry.first.name, entry.second.records.at(0), entry.second.signatures, entry.first.type == QType::NSEC3, context.qname, context.qtype);
     }
   }
 
@@ -6127,7 +6127,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   // will also update the negative cache
   checkDenialOfExistence(context, lwr, context.qname, context.qtype, auth, tcache);
 
-  *rcode = updateCacheFromRecords(context, lwr, context.qname, context.qtype, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
+  *rcode = updateCacheFromRecords(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, remoteIP, overTCP, tcache, context.state);
   if (*rcode != RCode::NoError) {
     return true;
   }

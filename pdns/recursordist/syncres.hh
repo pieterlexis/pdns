@@ -749,7 +749,7 @@ private:
      This is unfortunately needed to deal with very crappy so-called DNS servers */
   void fixupAnswer(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, bool rdQuery);
   void rememberParentSetIfNeeded(Context& context, const DNSName& domain, const vector<DNSRecord>& newRecords);
-  RCode::rcodes_ updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>&, bool sendRDQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state);
+  RCode::rcodes_ updateCacheFromRecords(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwarded, const std::optional<Netmask>&, bool sendRDQuery, const ComboAddress& remoteIP, bool overTCP, tcache_t& tcache, vState state);
   bool processRecords(Context& context, const DNSName& qname, QType qtype, const DNSName& auth, LWResult& lwr, bool sendRDQuery, vector<DNSRecord>& ret, set<DNSName>& nsset, DNSName& newtarget, DNSName& newauth, bool& realreferral, bool& negindic, int& rcode);
 
   bool doSpecialNamesResolve(const DNSName& qname, QType qtype, QClass qclass, vector<DNSRecord>& ret);
