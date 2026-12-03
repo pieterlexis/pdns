@@ -2904,7 +2904,7 @@ static void addTTLModifiedRecords(vector<DNSRecord>& records, const uint32_t ttl
   }
 }
 
-void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, const QType qtype, const int res)
+void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const int res)
 {
   tcache_t tcache;
   reapRecordsFromNegCacheEntryForValidation(tcache, negEntry.authoritySOA.records);
@@ -2940,7 +2940,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
     vState neValidationState = negEntry.d_validationState;
     dState expectedState = res == RCode::NXDomain ? dState::NXDOMAIN : dState::NXQTYPE;
     dState denialState = getDenialValidationState(context, negEntry, expectedState, false);
-    updateDenialValidationState(context, qname, neValidationState, negEntry.d_name, denialState, expectedState, qtype == QType::DS);
+    updateDenialValidationState(context, neValidationState, negEntry.d_name, denialState, expectedState, context.qtype == QType::DS);
   }
   if (context.state != vState::Indeterminate) {
     /* validation succeeded, let's update the cache entry so we don't have to validate again */
@@ -3038,7 +3038,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
 
     if (!wasAuthZone && shouldValidate() && context.state == vState::Indeterminate) {
       LOG(context.prefix << context.qname << ": Got vState::Indeterminate state for records retrieved from the negative cache, validating.." << endl);
-      computeNegCacheValidationStatus(context, negEntry, context.qname, context.qtype, res);
+      computeNegCacheValidationStatus(context, negEntry, res);
 
       if (context.state != cachedState && vStateIsBogus(context.state)) {
         sttl = std::min(sttl, s_maxbogusttl);
@@ -4438,7 +4438,7 @@ static void determineAnswerType(LWResult& lwr, bool haveAnswers)
   }
 }
 
-SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse)
+SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwardRecurse)
 {
   SyncRes::tcache_t tcache;
   MemRecursorCache::AuthRecsVec authorityRecs;
@@ -4509,7 +4509,7 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
     }
 
     if (tCacheEntry.first.type != QType::NSEC && tCacheEntry.first.type != QType::NSEC3) {
-      if (lwr.d_isCNAMEAnswer && (tCacheEntry.first.place != DNSResourceRecord::ANSWER || tCacheEntry.first.type != QType::CNAME || tCacheEntry.first.name != qname)) {
+      if (lwr.d_isCNAMEAnswer && (tCacheEntry.first.place != DNSResourceRecord::ANSWER || tCacheEntry.first.type != QType::CNAME || tCacheEntry.first.name != context.qname)) {
         /*
           rfc2181 states:
           Note that the answer section of an authoritative answer normally
@@ -4522,7 +4522,7 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
         */
         expectSignature = false;
       }
-      if (lwr.d_isDNAMEAnswer && (tCacheEntry.first.place != DNSResourceRecord::ANSWER || tCacheEntry.first.type != QType::DNAME || !qname.isPartOf(tCacheEntry.first.name))) {
+      if (lwr.d_isDNAMEAnswer && (tCacheEntry.first.place != DNSResourceRecord::ANSWER || tCacheEntry.first.type != QType::DNAME || !context.qname.isPartOf(tCacheEntry.first.name))) {
         /* see above */
         expectSignature = false;
       }
@@ -4559,24 +4559,24 @@ SyncRes::tcache_t SyncRes::validateSignatures(Context& context, LWResult& lwr, c
 
     if (expectSignature && shouldValidate()) {
       vState initialState = getValidationStatus(context, tCacheEntry.first.name, !tCacheEntry.second.signatures.empty(), tCacheEntry.first.type == QType::DS);
-      LOG(context.prefix << qname << ": Got initial zone status " << initialState << " for record " << tCacheEntry.first.name << "|" << DNSRecordContent::NumberToType(tCacheEntry.first.type) << endl);
+      LOG(context.prefix << context.qname << ": Got initial zone status " << initialState << " for record " << tCacheEntry.first.name << "|" << DNSRecordContent::NumberToType(tCacheEntry.first.type) << endl);
 
       if (initialState == vState::Secure) {
         if (tCacheEntry.first.type == QType::DNSKEY && tCacheEntry.first.place == DNSResourceRecord::ANSWER && tCacheEntry.first.name == getSigner(tCacheEntry.second.signatures)) {
-          LOG(context.prefix << qname << ": Validating DNSKEY for " << tCacheEntry.first.name << endl);
+          LOG(context.prefix << context.qname << ": Validating DNSKEY for " << tCacheEntry.first.name << endl);
           recordState = validateDNSKeys(context, tCacheEntry.first.name, tCacheEntry.second.records, tCacheEntry.second.signatures);
         }
         else {
-          LOG(context.prefix << qname << ": Validating non-additional " << QType(tCacheEntry.first.type).toString() << " record for " << tCacheEntry.first.name << endl);
+          LOG(context.prefix << context.qname << ": Validating non-additional " << QType(tCacheEntry.first.type).toString() << " record for " << tCacheEntry.first.name << endl);
           recordState = validateRecordsWithSigs(context, tCacheEntry.first.name, QType(tCacheEntry.first.type), tCacheEntry.second.records, tCacheEntry.second.signatures);
         }
       }
       else {
         recordState = initialState;
-        LOG(context.prefix << qname << ": Skipping validation because the current state is " << recordState << endl);
+        LOG(context.prefix << context.qname << ": Skipping validation because the current state is " << recordState << endl);
       }
 
-      LOG(context.prefix << qname << ": Validation result is " << recordState << ", current state is " << context.state << endl);
+      LOG(context.prefix << context.qname << ": Validation result is " << recordState << ", current state is " << context.state << endl);
       if (context.state != recordState) {
         updateValidationState(context, context.state, recordState);
       }
@@ -5233,14 +5233,14 @@ RCode::rcodes_ SyncRes::updateCacheFromRecords(Context& context, LWResult& lwr, 
   return RCode::NoError;
 }
 
-void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, const dState denialState, const dState expectedState, bool isDS)
+void SyncRes::updateDenialValidationState(Context& context, vState& neValidationState, const DNSName& neName, const dState denialState, const dState expectedState, bool isDS)
 {
   if (denialState == expectedState) {
     neValidationState = vState::Secure;
   }
   else {
     if (denialState == dState::OPTOUT) {
-      LOG(context.prefix << qname << ": OPT-out denial found for " << neName << endl);
+      LOG(context.prefix << context.qname << ": OPT-out denial found for " << neName << endl);
       /* rfc5155 states:
          "The AD bit, as defined by [RFC4035], MUST NOT be set when returning a
          response containing a closest (provable) encloser proof in which the
@@ -5258,18 +5258,18 @@ void SyncRes::updateDenialValidationState(Context& context, const DNSName& qname
       neValidationState = vState::Insecure;
     }
     else if (denialState == dState::INSECURE) {
-      LOG(context.prefix << qname << ": Insecure denial found for " << neName << ", returning Insecure" << endl);
+      LOG(context.prefix << context.qname << ": Insecure denial found for " << neName << ", returning Insecure" << endl);
       neValidationState = vState::Insecure;
     }
     else {
-      LOG(context.prefix << qname << ": Invalid denial found for " << neName << ", res=" << denialState << ", expectedState=" << expectedState << ", checking whether we have missed a zone cut before returning a Bogus state" << endl);
+      LOG(context.prefix << context.qname << ": Invalid denial found for " << neName << ", res=" << denialState << ", expectedState=" << expectedState << ", checking whether we have missed a zone cut before returning a Bogus state" << endl);
       /* try again to get the missed cuts, harder this time */
       auto zState = getValidationStatus(context, neName, false, isDS);
       if (zState != vState::Secure) {
         neValidationState = zState;
       }
       else {
-        LOG(context.prefix << qname << ": Still in a secure zone with an invalid denial for " << neName << ", returning " << vStateToString(vState::BogusInvalidDenial) << endl);
+        LOG(context.prefix << context.qname << ": Still in a secure zone with an invalid denial for " << neName << ", returning " << vStateToString(vState::BogusInvalidDenial) << endl);
         neValidationState = vState::BogusInvalidDenial;
       }
     }
@@ -6084,7 +6084,7 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
       auto recordState = getValidationStatus(context, rec.d_name, !negEntry.authoritySOA.signatures.empty() || !negEntry.DNSSECRecords.signatures.empty(), qtype == QType::DS);
       if (recordState == vState::Secure) {
         dState denialState = getDenialValidationState(context, negEntry, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, false);
-        updateDenialValidationState(context, qname, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS);
+        updateDenialValidationState(context, negEntry.d_validationState, negEntry.d_name, denialState, lwr.d_answerType == LWResult::AnswerType::NoData ? dState::NXQTYPE : dState::NXDOMAIN, qtype == QType::DS);
       }
       else {
         negEntry.d_validationState = recordState;
@@ -6123,7 +6123,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
 
   normalizeTTLs(lwr.d_answerType, lwr.d_records, d_updatingRootNS, ednsmask.has_value(), s_maxcachettl, s_minimumTTL, s_minimumECSTTL, s_maxnegttl);
 
-  auto tcache = validateSignatures(context, lwr, context.qname, context.qtype, auth, wasForwarded && sendRDQuery);
+  auto tcache = validateSignatures(context, lwr, auth, wasForwarded && sendRDQuery);
   // will also update the negative cache
   checkDenialOfExistence(context, lwr, context.qname, context.qtype, auth, tcache);
 
