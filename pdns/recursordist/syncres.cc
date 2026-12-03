@@ -1726,7 +1726,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAn
     for (int tries = 0; tries < 2 && bestns.empty(); ++tries) {
       bool flawedNSSet = false;
       set<GetBestNSAnswer> beenthereIgnored;
-      getBestNSFromCache(context, nsdomain, context.qtype, bestns, &flawedNSSet, beenthereIgnored, forwarded ? std::make_optional(fwdomain) : std::nullopt);
+      getBestNSFromCache(context, nsdomain, bestns, &flawedNSSet, beenthereIgnored, forwarded ? std::make_optional(fwdomain) : std::nullopt);
       if (forwarded) {
         break;
       }
@@ -2073,7 +2073,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     // the two retries allow getBestNSNamesFromCache&co to reprime the root
     // hints, in case they ever go missing
     for (int tries = 0; tries < 2 && nsset.empty(); ++tries) {
-      subdomain = getBestNSNamesFromCache(context, subdomain, context.qtype, nsset, &flawedNSSet, beenthere); //  pass beenthere to both occasions
+      subdomain = getBestNSNamesFromCache(context, subdomain, nsset, &flawedNSSet, beenthere); //  pass beenthere to both occasions
     }
 
     res = doResolveAt(context, nsset, subdomain, flawedNSSet, ret, beenthere, stopAtDelegation, nullptr);
@@ -2307,9 +2307,9 @@ bool SyncRes::canUseRecords(Context& context, const DNSName& name, QType type, v
   return true;
 }
 
-void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const QType qtype, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
+void SyncRes::getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere, const std::optional<DNSName>& cutOffDomain) // NOLINT(readability-function-cognitive-complexity)
 {
-  DNSName subdomain(qname);
+  DNSName subdomain(domain);
   bestns.clear();
   bool brokeloop = false;
   MemRecursorCache::Flags flags = MemRecursorCache::None;
@@ -2321,7 +2321,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
       break;
     }
     brokeloop = false;
-    LOG(context.prefix << qname << ": Checking if we have NS in cache for '" << subdomain << "'" << endl);
+    LOG(context.prefix << context.qname << ": Checking if we have NS in cache for '" << subdomain << "'" << endl);
     vector<DNSRecord> nsVector;
     *flawedNSSet = false;
 
@@ -2355,7 +2355,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
               continue;
             }
             bestns.push_back(nsRecord);
-            LOG(context.prefix << qname << ": NS (with ip, or non-glue) in cache for '" << subdomain << "' -> '" << nrr->getNS() << "'");
+            LOG(context.prefix << context.qname << ": NS (with ip, or non-glue) in cache for '" << subdomain << "' -> '" << nrr->getNS() << "'");
             LOG(", within bailiwick: " << nrr->getNS().isPartOf(subdomain));
             if (!aset.empty()) {
               LOG(", in cache, ttl=" << (unsigned int)(((time_t)aset.begin()->d_ttl - d_now.tv_sec)) << endl);
@@ -2366,7 +2366,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
           }
           else if (nrr != nullptr) {
             *flawedNSSet = true;
-            LOG(context.prefix << qname << ": NS in cache for '" << subdomain << "', but needs glue (" << nrr->getNS() << ") which we miss or is expired" << endl);
+            LOG(context.prefix << context.qname << ": NS in cache for '" << subdomain << "', but needs glue (" << nrr->getNS() << ") which we miss or is expired" << endl);
             missing.emplace_back(nrr->getNS());
           }
         }
@@ -2374,7 +2374,7 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
       if (*flawedNSSet && bestns.empty() && isAuth) {
         // The authoritative (child) NS records did not produce any usable addresses, wipe them, so
         // these useless records do not prevent parent records to be inserted into the cache
-        LOG(context.prefix << qname << ": Wiping flawed authoritative NS records for " << subdomain << endl);
+        LOG(context.prefix << context.qname << ": Wiping flawed authoritative NS records for " << subdomain << endl);
         g_recCache->doWipeCache(subdomain, false, QType::NS);
       }
       if (!missing.empty() && missing.size() < nsVector.size()) {
@@ -2385,11 +2385,11 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
         shuffle(missing.begin(), missing.end(), pdns::dns_random_engine());
         for (const auto& name : missing) {
           if (s_doIPv4 && pushResolveIfNotInNegCache(name, QType::A, d_now)) {
-            LOG(context.prefix << qname << ": A glue for " << subdomain << " NS " << name << " missing, pushed task to resolve" << endl);
+            LOG(context.prefix << context.qname << ": A glue for " << subdomain << " NS " << name << " missing, pushed task to resolve" << endl);
             counter++;
           }
           if (s_doIPv6 && pushResolveIfNotInNegCache(name, QType::AAAA, d_now)) {
-            LOG(context.prefix << qname << ": AAAA glue for " << subdomain << " NS " << name << " missing, pushed task to resolve" << endl);
+            LOG(context.prefix << context.qname << ": AAAA glue for " << subdomain << " NS " << name << " missing, pushed task to resolve" << endl);
             counter++;
           }
           if (counter >= max) {
@@ -2400,8 +2400,8 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
 
       if (!bestns.empty()) {
         GetBestNSAnswer answer;
-        answer.qname = qname;
-        answer.qtype = qtype.getCode();
+        answer.qname = domain;
+        answer.qtype = context.qtype;
         for (const auto& bestNSRecord : bestns) {
           if (auto nsContent = getRR<NSRecordContent>(bestNSRecord)) {
             answer.bestns.emplace(bestNSRecord.d_name, nsContent->getNS());
@@ -2411,28 +2411,28 @@ void SyncRes::getBestNSFromCache(Context& context, const DNSName& qname, const Q
         auto insertionPair = beenthere.insert(std::move(answer));
         if (!insertionPair.second) {
           brokeloop = true;
-          LOG(context.prefix << qname << ": We have NS in cache for '" << subdomain << "' but part of LOOP (already seen " << insertionPair.first->qname << ")! Trying less specific NS" << endl);
+          LOG(context.prefix << context.qname << ": We have NS in cache for '" << subdomain << "' but part of LOOP (already seen " << insertionPair.first->qname << ")! Trying less specific NS" << endl);
           ;
           if (doLog()) {
             for (auto j = beenthere.begin(); j != beenthere.end(); ++j) {
               bool neo = (j == insertionPair.first);
-              LOG(context.prefix << qname << ": Beenthere" << (neo ? "*" : "") << ": " << j->qname << "|" << DNSRecordContent::NumberToType(j->qtype) << " (" << (unsigned int)j->bestns.size() << ")" << endl);
+              LOG(context.prefix << context.qname << ": Beenthere" << (neo ? "*" : "") << ": " << j->qname << "|" << DNSRecordContent::NumberToType(j->qtype) << " (" << (unsigned int)j->bestns.size() << ")" << endl);
             }
           }
           bestns.clear();
         }
         else {
-          LOG(context.prefix << qname << ": We have NS in cache for '" << subdomain << "' (flawedNSSet=" << *flawedNSSet << ")" << endl);
+          LOG(context.prefix << context.qname << ": We have NS in cache for '" << subdomain << "' (flawedNSSet=" << *flawedNSSet << ")" << endl);
           return;
         }
       }
     }
-    LOG(context.prefix << qname << ": No valid/useful NS in cache for '" << subdomain << "'" << endl);
+    LOG(context.prefix << context.qname << ": No valid/useful NS in cache for '" << subdomain << "'" << endl);
 
     if (subdomain.isRoot() && !brokeloop) {
       // We lost the root NS records
       primeHints();
-      LOG(context.prefix << qname << ": Reprimed the root" << endl);
+      LOG(context.prefix << domain << ": Reprimed the root" << endl);
       /* let's prevent an infinite loop */
       if (!d_updatingRootNS) {
         auto log = g_slog->withName("housekeeping");
@@ -2460,9 +2460,9 @@ SyncRes::domainmap_t::const_iterator SyncRes::getBestAuthZone(DNSName* qname)
 }
 
 /** doesn't actually do the work, leaves that to getBestNSFromCache */
-DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& qname, const QType qtype, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere)
+DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& domain, NsSet& nsset, bool* flawedNSSet, set<GetBestNSAnswer>& beenthere)
 {
-  DNSName authOrForwDomain(qname);
+  DNSName authOrForwDomain(domain);
 
   auto iter = getBestAuthZone(&authOrForwDomain);
   // We have an auth, forwarder of forwarder-recurse
@@ -2486,7 +2486,7 @@ DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& qname,
   // a better NS
   vector<DNSRecord> bestns;
   DNSName nsFromCacheDomain(g_rootdnsname);
-  getBestNSFromCache(context, qname, qtype, bestns, flawedNSSet, beenthere);
+  getBestNSFromCache(context, domain, bestns, flawedNSSet, beenthere);
 
   // Pick up the auth domain
   for (const auto& nsRecord : bestns) {
@@ -2499,20 +2499,20 @@ DNSName SyncRes::getBestNSNamesFromCache(Context& context, const DNSName& qname,
 
   if (iter != t_sstorage.domainmap->end()) {
     if (doLog()) {
-      LOG(context.prefix << qname << " authOrForwDomain: " << authOrForwDomain << " nsFromCacheDomain: " << nsFromCacheDomain << " isPartof: " << authOrForwDomain.isPartOf(nsFromCacheDomain) << endl);
+      LOG(context.prefix << domain << " authOrForwDomain: " << authOrForwDomain << " nsFromCacheDomain: " << nsFromCacheDomain << " isPartof: " << authOrForwDomain.isPartOf(nsFromCacheDomain) << endl);
     }
 
     // If the forwarder is better or equal to what's found in the cache, use forwarder. Note that name.isPartOf(name).
     // So queries that get NS for authOrForwDomain itself go to the forwarder
     if (authOrForwDomain.isPartOf(nsFromCacheDomain)) {
       if (doLog()) {
-        LOG(context.prefix << qname << ": Using forwarder as NS" << endl);
+        LOG(context.prefix << domain << ": Using forwarder as NS" << endl);
       }
       nsset.insert({DNSName(), {iter->second.d_servers, false}});
       return authOrForwDomain;
     }
     if (doLog()) {
-      LOG(context.prefix << qname << ": Using NS from cache" << endl);
+      LOG(context.prefix << domain << ": Using NS from cache" << endl);
     }
   }
   for (const auto& bestn : bestns) {
