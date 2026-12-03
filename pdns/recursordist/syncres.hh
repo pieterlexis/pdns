@@ -276,7 +276,7 @@ public:
   static uint64_t getThrottledServersSize();
   static void pruneThrottledServers(time_t now);
   static void clearThrottle();
-  static bool isThrottled(time_t now, const ComboAddress& server, const DNSName& target, QType qtype);
+  static bool isThrottled(Context& context, time_t now, const ComboAddress& server);
   static bool isThrottled(time_t now, const ComboAddress& server);
 
   enum class ThrottleReason : uint8_t
@@ -739,7 +739,7 @@ private:
   bool nameserversBlockedByRPZ(const DNSFilterEngine& dfe, const NsSet& nameservers);
   bool nameserverIPBlockedByRPZ(const DNSFilterEngine& dfe, const ComboAddress&);
   void checkMaxQperQ(const DNSName& qname) const;
-  bool throttledOrBlocked(Context& context, const ComboAddress& remoteIP, const DNSName& qname, QType qtype, bool pierceDontQuery);
+  bool throttledOrBlocked(Context& context, const ComboAddress& remoteIP, bool pierceDontQuery);
 
   vector<ComboAddress> retrieveAddressesForNS(Context& context, vector<std::pair<DNSName, float>>::const_iterator& tns, set<GetBestNSAnswer>& beenthere, const vector<std::pair<DNSName, float>>& rnameservers, NsSet& nameservers, bool& sendRDQuery, bool& pierceDontQuery, bool& flawedNSSet, bool cacheOnly, unsigned int& nretrieveAddressesForNS);
 
