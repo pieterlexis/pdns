@@ -765,8 +765,8 @@ private:
   vState validateDNSKeys(Context& context, const DNSName& zone, const std::vector<DNSRecord>& dnskeys, const MemRecursorCache::SigRecsVec& signatures);
   vState getDNSKeys(Context& context, const DNSName& signer, skeyset_t& keys, bool& servFailOccurred);
   dState getDenialValidationState(Context& context, const NegCache::NegCacheEntry& negEntry, dState expectedState, bool referralToUnsigned);
-  void updateDenialValidationState(Context& context, const DNSName& qname, vState& neValidationState, const DNSName& neName, dState denialState, dState expectedState, bool isDS);
-  void computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, const DNSName& qname, QType qtype, int res);
+  void updateDenialValidationState(Context& context, vState& neValidationState, const DNSName& neName, dState denialState, dState expectedState, bool isDS);
+  void computeNegCacheValidationStatus(Context& context, const NegCache::NegCacheEntry& negEntry, int res);
   vState getTA(Context& context, const DNSName& zone, dsset_t& dsSet);
   vState getValidationStatus(Context& context, const DNSName& name, bool wouldBeValid, bool typeIsDS);
   void updateValidationStatusInCache(const DNSName& qname, QType qtype, bool aaFlag, vState newState) const;
@@ -780,7 +780,7 @@ private:
 
   vState checkWildcardProof(Context& context, const DNSName& name, const QType& type, const std::vector<DNSRecord>& records, bool isAA, unsigned int wildcardLabelsCount);
 
-  tcache_t validateSignatures(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, bool wasForwardRecurse);
+  tcache_t validateSignatures(Context& context, LWResult& lwr, const DNSName& auth, bool wasForwardRecurse);
   void checkDenialOfExistence(Context& context, LWResult& lwr, const DNSName& qname, QType qtype, const DNSName& auth, tcache_t& tcache);
 
   void setUpdatingRootNS()
