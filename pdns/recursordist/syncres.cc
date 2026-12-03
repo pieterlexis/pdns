@@ -1999,7 +1999,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       return res;
     }
 
-    if (doCacheCheck(context, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, ret, res)) {
+    // XXX: temp
+    context.returnRecords = ret;
+    if (doCacheCheck(context, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, res)) {
+      // XXX: temp
+      ret = context.returnRecords;
       // we done
       d_wasOutOfBand = wasAuthZone;
       if (fromCache != nullptr) {
@@ -2964,7 +2968,7 @@ void SyncRes::computeNegCacheValidationStatus(Context& context, const NegCache::
   }
 }
 
-bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, vector<DNSRecord>& ret, int& res) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, int& res) // NOLINT(readability-function-cognitive-complexity)
 {
   bool giveNegative = false;
 
@@ -3058,11 +3062,11 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
     }
 
     // Transplant SOA to the returned packet
-    addTTLModifiedRecords(negEntry.authoritySOA.records, sttl, ret);
+    addTTLModifiedRecords(negEntry.authoritySOA.records, sttl, context.returnRecords);
     if (d_doDNSSEC) {
-      addTTLModifiedRecords(negEntry.authoritySOA.signatures, sttl, ret);
-      addTTLModifiedRecords(negEntry.DNSSECRecords.records, sttl, ret);
-      addTTLModifiedRecords(negEntry.DNSSECRecords.signatures, sttl, ret);
+      addTTLModifiedRecords(negEntry.authoritySOA.signatures, sttl, context.returnRecords);
+      addTTLModifiedRecords(negEntry.DNSSECRecords.records, sttl, context.returnRecords);
+      addTTLModifiedRecords(negEntry.DNSSECRecords.signatures, sttl, context.returnRecords);
     }
 
     LOG(context.prefix << context.qname << ": Updating validation state with negative cache content for " << context.qname << " to " << context.state << endl);
@@ -3160,7 +3164,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
         dnsRecord.d_ttl -= d_now.tv_sec;
         dnsRecord.d_ttl = std::min(dnsRecord.d_ttl, capTTL);
         ttl = dnsRecord.d_ttl;
-        ret.push_back(dnsRecord);
+        context.returnRecords.push_back(dnsRecord);
         LOG("[ttl=" << dnsRecord.d_ttl << "] ");
         found = true;
       }
@@ -3170,7 +3174,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
       }
     }
 
-    ret.reserve(ret.size() + signatures->size() + authorityRecs->size());
+    context.returnRecords.reserve(context.returnRecords.size() + signatures->size() + authorityRecs->size());
 
     for (const auto& signature : *signatures) {
       DNSRecord dnsRecord;
@@ -3180,13 +3184,13 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
       dnsRecord.setContent(signature);
       dnsRecord.d_place = DNSResourceRecord::ANSWER;
       dnsRecord.d_class = QClass::IN;
-      ret.push_back(std::move(dnsRecord));
+      context.returnRecords.push_back(std::move(dnsRecord));
     }
 
     for (const auto& rec : *authorityRecs) {
       DNSRecord dnsRecord(rec);
       dnsRecord.d_ttl = ttl;
-      ret.push_back(std::move(dnsRecord));
+      context.returnRecords.push_back(std::move(dnsRecord));
     }
 
     LOG(endl);
@@ -3196,7 +3200,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
         Context newContext;
         newContext.state = cachedState;
         newContext.depth = context.depth;
-        auto recordState = checkWildcardProof(newContext, context.qname, context.qtype, ret, wasCachedAuth, *labelsCount);
+        auto recordState = checkWildcardProof(newContext, context.qname, context.qtype, context.returnRecords, wasCachedAuth, *labelsCount);
         cachedState = newContext.state;
         if (recordState != cachedState) {
           updateValidationStatusInCache(context.qname, context.qtype, wasCachedAuth, recordState);
@@ -3215,7 +3219,7 @@ bool SyncRes::doCacheCheck(Context& context, const DNSName& authname, bool wasFo
 
   /* let's check if we have a NSEC covering that record */
   if (g_aggressiveNSECCache && !wasForwardedOrAuthZone) {
-    if (g_aggressiveNSECCache->getDenial(d_now.tv_sec, context.qname, context.qtype, ret, res, d_cacheRemote, d_routingTag, d_doDNSSEC, d_validationContext, LogObject(context.prefix))) {
+    if (g_aggressiveNSECCache->getDenial(d_now.tv_sec, context.qname, context.qtype, context.returnRecords, res, d_cacheRemote, d_routingTag, d_doDNSSEC, d_validationContext, LogObject(context.prefix))) {
       context.state = vState::Secure;
       if (s_addExtendedResolutionDNSErrors) {
         context.extendedError = EDNSExtendedError{static_cast<uint16_t>(EDNSExtendedError::code::Synthesized), "Result synthesized from aggressive NSEC cache (RFC8198)"};
