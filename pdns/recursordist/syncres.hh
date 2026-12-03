@@ -319,7 +319,7 @@ public:
   {
     return t_sstorage.domainmap;
   }
-  static bool isRecursiveForward(const DNSName& qname);
+  static bool isRecursiveForward(const DNSName& name);
 
   static void setECSScopeZeroAddress(const Netmask& scopeZeroMask)
   {
@@ -702,7 +702,7 @@ private:
     Stopped
   };
 
-  void resolveAdditionals(Context& context, const DNSName& qname, QType qtype, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache);
+  void resolveAdditionals(Context& context, const DNSName& name, QType type, AdditionalMode mode, std::vector<DNSRecord>& additionals, bool& additionalsNotInCache);
   void addAdditionals(Context& context, QType qtype, const vector<DNSRecord>& start, vector<DNSRecord>& additionals, std::set<std::pair<DNSName, QType>>& uniqueCalls, std::set<std::tuple<DNSName, QType, QType>>& uniqueResults, unsigned int additionaldepth, bool& additionalsNotInCache);
   bool addAdditionals(Context& context, QType qtype, vector<DNSRecord>& ret);
 
@@ -721,9 +721,9 @@ private:
   int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, set<GetBestNSAnswer>& beenthere, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(Context& context, const AuthDomain& domain, vector<DNSRecord>& ret, int& res);
   bool doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res);
-  static bool isRecursiveForwardOrAuth(const DNSName& qname);
-  static bool isForwardOrAuth(const DNSName& qname);
-  static domainmap_t::const_iterator getBestAuthZone(DNSName* qname);
+  static bool isRecursiveForwardOrAuth(const DNSName& name);
+  static bool isForwardOrAuth(const DNSName& name);
+  static domainmap_t::const_iterator getBestAuthZone(DNSName* name);
   bool doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
   bool doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, vector<DNSRecord>& ret, int& res);
   bool canUseRecords(Context& context, const DNSName& name, QType type, vState state);
