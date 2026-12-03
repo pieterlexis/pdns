@@ -6124,7 +6124,7 @@ void SyncRes::checkDenialOfExistence(Context& context, LWResult& lwr, const DNSN
   // uh, oh
 }
 
-bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
+bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP)
 {
   fixupAnswer(context, lwr, auth, wasForwarded, sendRDQuery);
   sanitizeRecords(context, lwr, auth, wasForwarded, sendRDQuery);
@@ -6148,7 +6148,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   DNSName newauth;
   DNSName newtarget;
 
-  bool done = processRecords(context, auth, lwr, sendRDQuery, ret, nsset, newtarget, newauth, realreferral, negindic, *rcode);
+  bool done = processRecords(context, auth, lwr, sendRDQuery, context.returnRecords, nsset, newtarget, newauth, realreferral, negindic, *rcode);
 
   // If we both have a CNAME and an answer, let the CNAME take precedence. This *should* not happen
   // (because CNAMEs cannot co-exist with other records), but reality says otherwise. Other
@@ -6162,7 +6162,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
   }
 
   if (!newtarget.empty()) {
-    handleNewTarget(context, newtarget, ret, *rcode, lwr.d_records);
+    handleNewTarget(context, newtarget, context.returnRecords, *rcode, lwr.d_records);
     return true;
   }
 
@@ -6170,7 +6170,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
     LOG(context.prefix << context.qname << ": Status=NXDOMAIN, we are done " << (negindic ? "(have negative SOA)" : "") << endl);
 
     if (d_doDNSSEC) {
-      addNXNSECS(ret, lwr.d_records);
+      addNXNSECS(context.returnRecords, lwr.d_records);
     }
 
     *rcode = RCode::NXDomain;
@@ -6181,7 +6181,7 @@ bool SyncRes::processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool
     LOG(context.prefix << context.qname << ": Status=noerror, other types may exist, but we are done " << (negindic ? "(have negative SOA) " : "") << (lwr.d_aabit ? "(have aa bit) " : "") << endl);
 
     if (d_doDNSSEC) {
-      addNXNSECS(ret, lwr.d_records);
+      addNXNSECS(context.returnRecords, lwr.d_records);
     }
 
     *rcode = RCode::NoError;
@@ -6327,7 +6327,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
         lwr.d_aabit = true;
 
         /* we have received an answer, are we done ? */
-        bool done = processAnswer(context, lwr, auth, false, ednsmask, sendRDQuery, nameservers, context.returnRecords, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
+        bool done = processAnswer(context, lwr, auth, false, ednsmask, sendRDQuery, nameservers, luaconfsLocal->dfe, &gotNewServers, &rcode, s_oobRemote, false);
         if (done) {
           return rcode;
         }
@@ -6454,7 +6454,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
           s_nsSpeeds.lock()->find_or_enter(tns->first.empty() ? DNSName(remoteIP->toStringWithPort()) : tns->first, d_now).submit(*remoteIP, static_cast<int>(lwr.d_usec), d_now);
 
           /* we have received an answer, are we done ? */
-          bool done = processAnswer(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, context.returnRecords, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
+          bool done = processAnswer(context, lwr, auth, wasForwarded, ednsmask, sendRDQuery, nameservers, luaconfsLocal->dfe, &gotNewServers, &rcode, *remoteIP, overTCP);
           if (done) {
             return rcode;
           }

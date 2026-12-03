@@ -711,7 +711,7 @@ private:
   void incTimeoutStats(const ComboAddress& remoteIP);
   void checkTotalTime(Context& context, std::optional<EDNSExtendedError>& extendedError) const;
   bool doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
-  bool processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, std::vector<DNSRecord>& ret, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
+  bool processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
   int doResolve(Context& context, vector<DNSRecord>& ret);
   int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
