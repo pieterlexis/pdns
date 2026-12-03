@@ -1640,7 +1640,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret, set<GetBestNSAn
       mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
       bool done = false;
       int rcode = RCode::NoError;
-      handlePolicyHit(context, context.qname, context.qtype, ret, done, rcode);
+      handlePolicyHit(context, ret, done, rcode);
       if (done) {
         return rcode;
       }
@@ -1984,7 +1984,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, context.qname, context.qtype, ret, done, res);
+          handlePolicyHit(context, ret, done, res);
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -2010,7 +2010,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, context.qname, context.qtype, ret, done, res);
+          handlePolicyHit(context, ret, done, res);
         }
       }
 
@@ -2038,7 +2038,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
-          handlePolicyHit(context, context.qname, context.qtype, ret, done, res);
+          handlePolicyHit(context, ret, done, res);
           if (done && fromCache != nullptr) {
             *fromCache = true;
           }
@@ -2109,7 +2109,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
         mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
         bool done = false;
-        handlePolicyHit(context, context.qname, context.qtype, ret, done, res);
+        handlePolicyHit(context, ret, done, res);
       }
     }
 
@@ -3434,9 +3434,9 @@ static void removeConflictingRecord(std::vector<DNSRecord>& records, const DNSNa
   }
 }
 
-void SyncRes::handlePolicyHit(Context& context, const DNSName& qname, const QType qtype, std::vector<DNSRecord>& ret, bool& done, int& rcode)
+void SyncRes::handlePolicyHit(Context& context, std::vector<DNSRecord>& ret, bool& done, int& rcode)
 {
-  if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, qname, qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
+  if (d_pdl && d_pdl->policyHitEventFilter(d_requestor, context.qname, context.qtype, d_queryReceivedOverTCP, d_appliedPolicy, d_policyTags, d_discardedPolicies)) {
     /* reset to no match */
     d_appliedPolicy = DNSFilterEngine::Policy();
     return;
@@ -3449,7 +3449,7 @@ void SyncRes::handlePolicyHit(Context& context, const DNSName& qname, const QTyp
   }
 
   if (d_appliedPolicy.d_type != DNSFilterEngine::PolicyType::None) {
-    LOG(context.prefix << qname << "|" << qtype << ':' << d_appliedPolicy.getLogString() << endl);
+    LOG(context.prefix << context.qname << "|" << context.qtype << ':' << d_appliedPolicy.getLogString() << endl);
   }
 
   switch (d_appliedPolicy.d_kind) {
@@ -3486,13 +3486,13 @@ void SyncRes::handlePolicyHit(Context& context, const DNSName& qname, const QTyp
     return;
 
   case DNSFilterEngine::PolicyKind::Custom: {
-    if (rpzHitShouldReplaceContent(qname, qtype, ret)) {
+    if (rpzHitShouldReplaceContent(context.qname, context.qtype, ret)) {
       ret.clear();
     }
 
     rcode = RCode::NoError;
     done = true;
-    auto spoofed = d_appliedPolicy.getCustomRecords(qname, qtype.getCode());
+    auto spoofed = d_appliedPolicy.getCustomRecords(context.qname, context.qtype);
     for (auto& dnsRecord : spoofed) {
       removeConflictingRecord(ret, dnsRecord.d_name, dnsRecord.d_type);
     }
@@ -3500,12 +3500,12 @@ void SyncRes::handlePolicyHit(Context& context, const DNSName& qname, const QTyp
     for (auto& dnsRecord : spoofed) {
       ret.push_back(dnsRecord);
 
-      if (dnsRecord.d_name == qname && dnsRecord.d_type == QType::CNAME && qtype != QType::CNAME) {
+      if (dnsRecord.d_name == context.qname && dnsRecord.d_type == QType::CNAME && context.qtype != QType::CNAME) {
         if (auto content = getRR<CNAMERecordContent>(dnsRecord)) {
           // TODO: figure out if we indeed require a new context
           Context newContext(context);
           newContext.reset();
-          handleNewTarget(newContext, qname, content->getTarget(), qtype.getCode(), ret, rcode, {});
+          handleNewTarget(newContext, context.qname, content->getTarget(), context.qtype, ret, rcode, {});
         }
       }
     }
