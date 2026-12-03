@@ -22,6 +22,7 @@
 #pragma once
 #include <string>
 #include <atomic>
+#include "cxx.h"
 #include "utility.hh"
 #include "dns.hh"
 #include "qtype.hh"
@@ -104,6 +105,17 @@ public:
     Yes
   };
 
+  struct GetBestNSAnswer
+  {
+    DNSName qname;
+    set<pair<DNSName, DNSName>> bestns;
+    uint8_t qtype;
+    bool operator<(const GetBestNSAnswer& bestAnswer) const
+    {
+      return std::tie(qtype, qname, bestns) < std::tie(bestAnswer.qtype, bestAnswer.qname, bestAnswer.bestns);
+    }
+  };
+
   struct Context
   {
     unsigned int depth{0}; // Resolution depth
@@ -112,6 +124,7 @@ public:
     std::string prefix; // Log prefix for trace
     DNSName qname; // The name we're trying to find
     QType qtype;   // The type we're trying to find
+    std::set<GetBestNSAnswer> beenthere; // Nameservers we've contacted for {name,type} during this resolution-depth
 
     // Resets the Context, except for the depth and prefix
     void reset()
@@ -682,17 +695,6 @@ private:
   static EDNSSubnetOpts s_ecsScopeZero;
   static LogMode s_lm;
   static std::unique_ptr<NetmaskGroup> s_dontQuery;
-
-  struct GetBestNSAnswer
-  {
-    DNSName qname;
-    set<pair<DNSName, DNSName>> bestns;
-    uint8_t qtype;
-    bool operator<(const GetBestNSAnswer& bestAnswer) const
-    {
-      return std::tie(qtype, qname, bestns) < std::tie(bestAnswer.qtype, bestAnswer.qname, bestAnswer.bestns);
-    }
-  };
 
   using zonesStates_t = std::map<DNSName, vState>;
   enum StopAtDelegation
