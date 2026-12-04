@@ -6352,7 +6352,7 @@ int SyncRes::doResolveAt(Context& context, NsSet& nameservers, DNSName auth, boo
     if (rnameservers.size() > nsLimit) {
       int newLimit = static_cast<int>(nsLimit - (rnameservers.size() - nsLimit));
       nsLimit = std::max(5, newLimit);
-      LOG("Applying nsLimit " << nsLimit << endl);
+      LOG(context.prefix << context.qname << ": Applying nsLimit " << nsLimit << endl);
     }
 
     // If multiple NS records resolve to the same IP, we don't want to ask again, so keep track
