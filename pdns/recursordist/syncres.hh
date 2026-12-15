@@ -720,7 +720,7 @@ private:
   static bool isRecursiveForwardOrAuth(const DNSName& name);
   static bool isForwardOrAuth(const DNSName& name);
   static domainmap_t::const_iterator getBestAuthZone(DNSName* name);
-  bool doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
+  bool doCNAMECacheCheck(Context& context, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups);
   bool doCacheCheck(Context& context, const DNSName& authname, bool wasForwardedOrAuthZone, bool wasAuthZone, bool wasForwardRecurse, int& res);
   bool canUseRecords(Context& context, const DNSName& name, QType type, vState state);
   void getBestNSFromCache(Context& context, const DNSName& domain, vector<DNSRecord>& bestns, bool* flawedNSSet, const std::optional<DNSName>& cutOffDomain = std::nullopt);

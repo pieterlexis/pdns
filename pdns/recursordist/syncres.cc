@@ -1904,6 +1904,8 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
 {
   context.extendedError.reset();
   context.prefix = getPrefix(context.depth);
+  // XXX: temp
+  context.returnRecords = ret;
 
   LOG(context.prefix << context.qname << ": Wants " << (d_doDNSSEC ? "" : "NO ") << "DNSSEC processing, " << (d_requireAuthData ? "" : "NO ") << "auth data required by query for " << context.qtype << endl);
 
@@ -1965,7 +1967,9 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
     /* When we are looking for a DS, we want to the non-CNAME cache check first
        because we can actually have a DS (from the parent zone) AND a CNAME (from
        the child zone), and what we really want is the DS */
-    if (context.qtype != QType::DS && doCNAMECacheCheck(context, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    // XXX: temp
+    context.returnRecords = ret;
+    if (context.qtype != QType::DS && doCNAMECacheCheck(context, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -1988,7 +1992,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
 
       if (d_wantsRPZ && !d_appliedPolicy.wasHit()) {
         auto luaLocal = g_luaconfs.getLocal();
-        if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
+        if (luaLocal->dfe.getPostPolicy(context.returnRecords, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
           // XXX: temp
@@ -2006,14 +2010,15 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
       if (fromCache != nullptr && !*fromCache && haveFinalAnswer(context.qname, context.qtype, res, ret)) {
         *fromCache = true;
       }
+      ret = context.returnRecords;
       return res;
     }
+    // XXX: temp
+    ret = context.returnRecords;
 
     // XXX: temp
     context.returnRecords = ret;
     if (doCacheCheck(context, authname, wasForwardedOrAuthZone, wasAuthZone, wasForwardRecurse, res)) {
-      // XXX: temp
-      ret = context.returnRecords;
       // we done
       d_wasOutOfBand = wasAuthZone;
       if (fromCache != nullptr) {
@@ -2022,7 +2027,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
 
       if (d_wantsRPZ && !d_appliedPolicy.wasHit()) {
         auto luaLocal = g_luaconfs.getLocal();
-        if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
+        if (luaLocal->dfe.getPostPolicy(context.returnRecords, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
           // XXX: temp
@@ -2033,11 +2038,17 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         }
       }
 
+      // XXX: temp
+      ret = context.returnRecords;
       return res;
     }
+    // XXX: temp
+    ret = context.returnRecords;
 
+    // XXX: temp
+    context.returnRecords = ret;
     /* if we have not found a cached DS (or denial of), now is the time to look for a CNAME */
-    if (context.qtype == QType::DS && doCNAMECacheCheck(context, ret, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
+    if (context.qtype == QType::DS && doCNAMECacheCheck(context, res, wasAuthZone, wasForwardRecurse, loop == 1)) { // will reroute us if needed
       d_wasOutOfBand = wasAuthZone;
       // Here we have an issue. If we were prevented from going out to the network (cache-only was set, possibly because we
       // are in QM Step0) we might have a CNAME but not the corresponding target.
@@ -2054,7 +2065,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
 
       if (d_wantsRPZ && !stoppedByPolicyHit) {
         auto luaLocal = g_luaconfs.getLocal();
-        if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
+        if (luaLocal->dfe.getPostPolicy(context.returnRecords, d_discardedPolicies, d_appliedPolicy)) {
           mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
           bool done = false;
           // XXX: temp
@@ -2067,11 +2078,15 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
           }
         }
       }
-      if (fromCache != nullptr && !*fromCache && haveFinalAnswer(context.qname, context.qtype, res, ret)) {
+      if (fromCache != nullptr && !*fromCache && haveFinalAnswer(context.qname, context.qtype, res, context.returnRecords)) {
         *fromCache = true;
       }
+      // XXX: temp
+      ret = context.returnRecords;
       return res;
     }
+    // XXX: temp
+    ret = context.returnRecords;
 
     if (d_cacheonly) {
       return 0;
@@ -2134,10 +2149,11 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         }
       }
     }
+    ret = context.returnRecords;
     /* Apply Post filtering policies */
     if (d_wantsRPZ && !d_appliedPolicy.wasHit()) {
       auto luaLocal = g_luaconfs.getLocal();
-      if (luaLocal->dfe.getPostPolicy(ret, d_discardedPolicies, d_appliedPolicy)) {
+      if (luaLocal->dfe.getPostPolicy(context.returnRecords, d_discardedPolicies, d_appliedPolicy)) {
         mergePolicyTags(d_policyTags, d_appliedPolicy.getTags());
         bool done = false;
         // XXX: temp
@@ -2147,6 +2163,7 @@ int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& r
         ret = context.returnRecords;
       }
     }
+    ret = context.returnRecords;
 
     if (res == 0) {
       return 0;
@@ -2657,7 +2674,7 @@ static void checkIfAnswerContainsRecordsExpandedFromAWildcard(LWResult& lwr, con
   }
 }
 
-bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
+bool SyncRes::doCNAMECacheCheck(Context& context, int& res, bool wasAuthZone, bool wasForwardRecurse, bool checkForDups) // NOLINT(readability-function-cognitive-complexity)
 {
   vector<DNSRecord> cset;
   MemRecursorCache::SigRecs signatures = MemRecursorCache::s_emptySigRecs;
@@ -2756,7 +2773,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
       if (checkForDups) {
         // This can happen on the 2nd iteration of the servestale loop, where the first iteration
         // added a C/DNAME record, but the target resolve failed
-        for (const auto& dnsrec : ret) {
+        for (const auto& dnsrec : context.returnRecords) {
           if (dnsrec.d_type == foundQT && dnsrec.d_name == record.d_name) {
             alreadyPresent = true;
             break;
@@ -2767,8 +2784,8 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
       dnsRecord.d_ttl = std::min(dnsRecord.d_ttl, capTTL);
       const uint32_t ttl = dnsRecord.d_ttl;
       if (!alreadyPresent) {
-        ret.reserve(ret.size() + 2 + signatures->size() + authorityRecs->size());
-        ret.push_back(dnsRecord);
+        context.returnRecords.reserve(context.returnRecords.size() + 2 + signatures->size() + authorityRecs->size());
+        context.returnRecords.push_back(dnsRecord);
 
         for (const auto& signature : *signatures) {
           DNSRecord sigdr;
@@ -2778,18 +2795,18 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
           sigdr.setContent(signature);
           sigdr.d_place = DNSResourceRecord::ANSWER;
           sigdr.d_class = QClass::IN;
-          ret.push_back(std::move(sigdr));
+          context.returnRecords.push_back(std::move(sigdr));
         }
 
         for (const auto& rec : *authorityRecs) {
           DNSRecord authDR(rec);
           authDR.d_ttl = ttl;
-          ret.push_back(std::move(authDR));
+          context.returnRecords.push_back(std::move(authDR));
         }
       }
 
       if (needWildcardProof) {
-        auto recordState = checkWildcardProof(context, foundName, foundQT, ret, wasAuth, *labelsCount);
+        auto recordState = checkWildcardProof(context, foundName, foundQT, context.returnRecords, wasAuth, *labelsCount);
         if (recordState != context.state) {
           updateValidationStatusInCache(foundName, foundQT, wasAuth, recordState);
           context.state = recordState;
@@ -2814,7 +2831,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
           dnsRecord.d_name = targetPrefix + foundName;
           newTarget = targetPrefix + dnameSuffix;
           dnsRecord.setContent(std::make_shared<CNAMERecordContent>(CNAMERecordContent(newTarget)));
-          ret.push_back(dnsRecord);
+          context.returnRecords.push_back(dnsRecord);
         }
         catch (const std::exception& e) {
           // We should probably catch an std::range_error here and set the rcode to YXDOMAIN (RFC 6672, section 2.2)
@@ -2864,7 +2881,7 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
       }
 
       // Check to see if we already have seen the new target as a previous target or that we have a very long CNAME chain
-      const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newTarget, ret);
+      const auto [CNAMELoop, numCNAMEs] = scanForCNAMELoop(newTarget, context.returnRecords);
       if (CNAMELoop) {
         string msg = "got a CNAME referral (from cache) that causes a loop";
         LOG(context.prefix << context.qname << ": Status=" << msg << endl);
@@ -2882,9 +2899,9 @@ bool SyncRes::doCNAMECacheCheck(Context& context, vector<DNSRecord>& ret, int& r
       cnameContext.qtype = context.qtype;
       // Be aware that going out on the network might be disabled (cache-only), for example because we are in QM Step0,
       // so you can't trust that a real lookup will have been made.
-      res = doResolve(cnameContext, ret);
+      res = doResolve(cnameContext, context.returnRecords);
       LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
-      pdns::dedupRecords(ret); // multiple NSECS could have been added, #14120
+      pdns::dedupRecords(context.returnRecords); // multiple NSECS could have been added, #14120
       updateValidationState(context, context.state, cnameContext.state);
 
       return true;
