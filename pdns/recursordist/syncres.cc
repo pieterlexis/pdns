@@ -1654,7 +1654,9 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
 
   // In the auth or recursive forward case, it does not make sense to do qname-minimization
   if (!getQNameMinimization() || isRecursiveForwardOrAuth(context.qname)) {
-    return doResolveNoQNameMinimization(context, ret);
+    auto retval = doResolveNoQNameMinimization(context, context.returnRecords);
+    ret = context.returnRecords;
+    return retval;
   }
 
   // The qname minimization algorithm is a simplified version of the one in RFC 7816 (bis).
@@ -1695,6 +1697,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
   }
   catch (...) {
     ret.insert(ret.end(), std::make_move_iterator(retq.begin()), std::make_move_iterator(retq.end()));
+    context.returnRecords = ret;
     throw;
   }
   setCacheOnly(old);
@@ -1704,6 +1707,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       ret.clear();
     }
     ret.insert(ret.end(), std::make_move_iterator(retq.begin()), std::make_move_iterator(retq.end()));
+    context.returnRecords = ret;
     return res;
   }
   LOG(context.prefix << context.qname << ": Step0 Not cached" << endl);
@@ -2893,13 +2897,13 @@ bool SyncRes::doCNAMECacheCheck(Context& context, int& res, bool wasAuthZone, bo
         throw ImmediateServFailException(std::move(msg));
       }
 
-      Context cnameContext;
+      Context cnameContext(context);
       cnameContext.depth = context.depth + 1;
       cnameContext.qname = newTarget;
-      cnameContext.qtype = context.qtype;
       // Be aware that going out on the network might be disabled (cache-only), for example because we are in QM Step0,
       // so you can't trust that a real lookup will have been made.
       res = doResolve(cnameContext, context.returnRecords);
+      context.beenthere = cnameContext.beenthere;
       LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the DNAME/CNAME quest: " << cnameContext.state << endl);
       pdns::dedupRecords(context.returnRecords); // multiple NSECS could have been added, #14120
       updateValidationState(context, context.state, cnameContext.state);
@@ -5980,11 +5984,11 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, int& r
 
   LOG(context.prefix << context.qname << ": Status=got a CNAME referral, starting over with " << newtarget << endl);
 
-  Context cnameContext;
+  Context cnameContext(context);
   cnameContext.depth = context.depth + 1;
   cnameContext.qname = newtarget;
-  cnameContext.qtype = context.qtype;
   rcode = doResolve(cnameContext, context.returnRecords);
+  context.beenthere = cnameContext.beenthere;
   LOG(context.prefix << context.qname << ": Updating validation state for response to " << context.qname << " from " << context.state << " with the state from the CNAME quest: " << cnameContext.state << endl);
   updateValidationState(context, context.state, cnameContext.state);
 }
