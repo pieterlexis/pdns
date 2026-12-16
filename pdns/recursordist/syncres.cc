@@ -2851,6 +2851,12 @@ bool SyncRes::doCNAMECacheCheck(Context& context, int& res, bool wasAuthZone, bo
       Context cnameContext(context);
       cnameContext.depth = context.depth + 1;
       cnameContext.qname = newTarget;
+
+      LOG(context.prefix << context.qname << ": Just before doResolve in doCNAMECacheCheck, current records:"<< endl);
+      for (const auto& rec : context.returnRecords) {
+        LOG(context.prefix << context.qname << ":   * " << rec.toString() << endl);
+      }
+
       // Be aware that going out on the network might be disabled (cache-only), for example because we are in QM Step0,
       // so you can't trust that a real lookup will have been made.
       res = doResolve(cnameContext);
@@ -5932,6 +5938,10 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, int& r
 
   LOG(context.prefix << context.qname << ": Status=got a CNAME referral, starting over with " << newtarget << endl);
 
+  LOG(context.prefix << context.qname << ": Current records:"<< endl);
+  for (const auto& rec : context.returnRecords) {
+    LOG(context.prefix << context.qname << ":   * " << rec.toString() << endl);
+  }
 
   Context cnameContext(context);
   cnameContext.depth = context.depth + 1;
