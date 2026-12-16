@@ -713,8 +713,8 @@ private:
   bool doResolveAtThisIP(Context& context, LWResult& lwr, std::optional<Netmask>& ednsmask, const DNSName& auth, bool sendRDQuery, bool wasForwarded, const DNSName& nsName, const ComboAddress& remoteIP, bool doTCP, bool doDoT, bool& truncated, bool& spoofed, std::optional<EDNSExtendedError>& extendedError, bool dontThrottle = false);
   bool processAnswer(Context& context, LWResult& lwr, DNSName& auth, bool wasForwarded, const std::optional<Netmask>& ednsmask, bool sendRDQuery, NsSet& nameservers, const DNSFilterEngine& dfe, bool* gotNewServers, int* rcode, const ComboAddress& remoteIP, bool overTCP);
 
-  int doResolve(Context& context, vector<DNSRecord>& ret);
-  int doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
+  int doResolve(Context& context);
+  int doResolveNoQNameMinimization(Context& context, bool* fromCache = nullptr, StopAtDelegation* stopAtDelegation = nullptr);
   bool doOOBResolve(Context& context, const AuthDomain& domain, vector<DNSRecord>& ret, int& res);
   bool doOOBResolve(Context& context, vector<DNSRecord>& ret, int& res);
   static bool isRecursiveForwardOrAuth(const DNSName& name);
