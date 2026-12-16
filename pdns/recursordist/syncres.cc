@@ -1781,6 +1781,9 @@ int SyncRes::doResolve(Context& context) // NOLINT(readability-function-cognitiv
         LOG(context.prefix << context.qname << ": Step3 Going to do final resolve" << endl);
         res = doResolveNoQNameMinimization(context);
         LOG(context.prefix << context.qname << ": Step3 Final resolve: " << resToString(res) << "/" << context.returnRecords.size() << endl);
+        for (const auto& rec : context.returnRecords) {
+          LOG(context.prefix << context.qname << ": record: " << rec.toString() << endl);
+        }
         return res;
       }
 
@@ -5928,6 +5931,7 @@ void SyncRes::handleNewTarget(Context& context, const DNSName& newtarget, int& r
   }
 
   LOG(context.prefix << context.qname << ": Status=got a CNAME referral, starting over with " << newtarget << endl);
+
 
   Context cnameContext(context);
   cnameContext.depth = context.depth + 1;
