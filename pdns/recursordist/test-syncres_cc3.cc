@@ -1546,7 +1546,7 @@ BOOST_AUTO_TEST_CASE(test_auth_zone_oob_cname)
 BOOST_AUTO_TEST_CASE(test_auth_cname_to_oob_target)
 {
   std::unique_ptr<SyncRes> resolver;
-  initSR(resolver, false, false);
+  initSR(resolver, false, true);
 
   resolver->setQNameMinimization();
   primeHints();
