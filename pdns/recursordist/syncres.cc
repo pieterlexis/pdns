@@ -1803,7 +1803,6 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       Context aContext(context);
       aContext.qname = child;
       aContext.qtype = QType::A;
-      aContext.beenthere = context.beenthere;
       res = doResolveNoQNameMinimization(aContext, retq, nullptr, &stopAtDelegation);
       context.beenthere = aContext.beenthere;
       d_followCNAME = oldFollowCNAME;
