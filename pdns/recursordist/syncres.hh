@@ -783,14 +783,59 @@ private:
     d_updatingRootNS = true;
   }
 
-  std::string getPrefix(unsigned int depth) const
+  void updateContextPrefix(Context& context, bool setQM = false) const
   {
     if (!doLog()) {
-      return "";
+      return ;
     }
-    auto prefix = d_prefix;
-    prefix.append(depth, ' ');
-    return prefix;
+    context.prefix = d_prefix;
+    context.prefix.append(context.depth, ' ');
+    if (setQM) {
+      context.prefix.append("QM ");
+    }
+  }
+
+  void setContextQM(Context& context, bool value)
+  {
+    static const std::string qmPrefix = "QM ";
+    if (!doLog()) {
+      return ;
+    }
+    auto pos = context.prefix.find(qmPrefix);
+    if (pos == string::npos && !value) {
+      return;
+    }
+    if (value) {
+      context.prefix.append(qmPrefix);
+      return;
+    }
+    context.prefix.erase(pos, 3);
+  }
+
+  void increaseContextDepth(Context& context)
+  {
+    context.depth++;
+    if (!doLog()) {
+      return ;
+    }
+    auto pos = context.prefix.find(d_prefix);
+    if (pos == string::npos) {
+      pos = 0;
+    }
+    context.prefix.insert(pos + d_prefix.length(), " ");
+  }
+
+  void decreaseContextDepth(Context& context)
+  {
+    context.depth--;
+    if (!doLog()) {
+      return ;
+    }
+    auto pos = context.prefix.find(d_prefix);
+    if (pos == string::npos) {
+      pos = 0;
+    }
+    context.prefix.erase(pos + d_prefix.length(), 1);
   }
 
   zonesStates_t d_cutStates;

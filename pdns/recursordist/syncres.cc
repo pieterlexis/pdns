@@ -1628,7 +1628,7 @@ static string resToString(int res)
 
 int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(readability-function-cognitive-complexity)
 {
-  context.prefix = getPrefix(context.depth);
+  updateContextPrefix(context, false);
   auto luaconfsLocal = g_luaconfs.getLocal();
 
   /* Apply qname (including CNAME chain) filtering policies */
@@ -1667,7 +1667,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
   // moves to three labels per iteration after three iterations.
 
   DNSName child;
-  context.prefix.append(string("QM "));
+  updateContextPrefix(context, true);
 
   LOG(context.prefix << context.qname << ": doResolve" << endl);
 
@@ -1773,7 +1773,9 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       // Step 3 resolve
       if (child == context.qname) {
         LOG(context.prefix << context.qname << ": Step3 Going to do final resolve" << endl);
+        setContextQM(context, false);
         res = doResolveNoQNameMinimization(context, ret);
+        setContextQM(context, true);
         LOG(context.prefix << context.qname << ": Step3 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1789,7 +1791,9 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       }
       if (qmLoopDetected) {
         LOG(context.prefix << context.qname << ": Step4 loop detected as visited this child name already, fallback to no QM" << endl);
+        setContextQM(context, false);
         res = doResolveNoQNameMinimization(context, ret);
+        setContextQM(context, true);
         LOG(context.prefix << context.qname << ": Step4 Final resolve: " << resToString(res) << "/" << ret.size() << endl);
         return res;
       }
@@ -1803,6 +1807,7 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
       Context aContext(context);
       aContext.qname = child;
       aContext.qtype = QType::A;
+      setContextQM(aContext, false);
       res = doResolveNoQNameMinimization(aContext, retq, nullptr, &stopAtDelegation);
       context.beenthere = aContext.beenthere;
       d_followCNAME = oldFollowCNAME;
@@ -1819,9 +1824,11 @@ int SyncRes::doResolve(Context& context, vector<DNSRecord>& ret) // NOLINT(reada
         setQMFallbackMode(true);
 
         auto oldEDE = context.extendedError;
-        context.depth++;
+        increaseContextDepth(context);
+        setContextQM(context, false);
         res = doResolveNoQNameMinimization(context, ret);
-        context.depth--;
+        setContextQM(context, true);
+        decreaseContextDepth(context);
 
         if (res == RCode::NoError) {
           t_Counters.at(rec::Counter::qnameminfallbacksuccess)++;
@@ -1896,8 +1903,6 @@ bool haveFinalAnswer(const DNSName& qname, QType qtype, int res, const vector<DN
 int SyncRes::doResolveNoQNameMinimization(Context& context, vector<DNSRecord>& ret, bool* fromCache, StopAtDelegation* stopAtDelegation) // NOLINT(readability-function-cognitive-complexity)
 {
   context.extendedError.reset();
-  context.prefix = getPrefix(context.depth);
-
   LOG(context.prefix << context.qname << ": Wants " << (d_doDNSSEC ? "" : "NO ") << "DNSSEC processing, " << (d_requireAuthData ? "" : "NO ") << "auth data required by query for " << context.qtype << endl);
 
   d_maxdepth = std::max(d_maxdepth, context.depth);
@@ -2232,11 +2237,10 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, bo
     }
     if (ret.empty()) {
       // Neither A nor AAAA in the cache...
-      Context newContext1;
-      newContext1.depth = context.depth + 1;
+      Context newContext1(context);
+      increaseContextDepth(newContext1);
       newContext1.qname = name;
       newContext1.qtype = QType::A;
-      newContext1.beenthere = context.beenthere;
       cset.clear();
       // Go out to get A's
       if (s_doIPv4 && doResolveNoQNameMinimization(newContext1, cset) == 0) { // this consults cache, OR goes out
@@ -2246,11 +2250,10 @@ vector<ComboAddress> SyncRes::getAddrs(Context& context, const DNSName& name, bo
       if (s_doIPv6) { // s_doIPv6 **IMPLIES** pdns::isQueryLocalAddressFamilyEnabled(AF_INET6) returned true
         if (ret.empty()) {
           // We only go out immediately to find IPv6 records if we did not find any IPv4 ones.
-          Context newContext2;
-          newContext2.depth = context.depth + 1;
+          Context newContext2(context);
+          increaseContextDepth(newContext2);
           newContext2.qname = name;
           newContext2.qtype = QType::AAAA;
-          newContext2.beenthere = context.beenthere;
           if (doResolveNoQNameMinimization(newContext2, cset) == 0) { // this consults cache, OR goes out
             if (collectAddresses<AAAARecordContent>(cset, ret)) {
               seenV6 = true;
