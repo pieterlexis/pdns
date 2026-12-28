@@ -338,8 +338,10 @@ EDNS: version: 0, flags: de; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
 Reply to question for qname='deleg-only.insecure.deleg.com.', qtype=A
 ##### +DO -DE referral
-1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd DGHGORE2RL1KT1ET31M1MTFT73S3SJ0F RRSIG DELEG
+1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd 995GKGQ1TUKH6OT90RMMRELJCH1L3JT6 RRSIG DELEG
 1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	RRSIG	NSEC3 13 3 3600 [expiry] [inception] [keytag] deleg.com. ...
+1	995gkgq1tukh6ot90rmmreljch1l3jt6.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd DGHGORE2RL1KT1ET31M1MTFT73S3SJ0F NS RRSIG TYPE61951
+1	995gkgq1tukh6ot90rmmreljch1l3jt6.deleg.com.	3600	IN	RRSIG	NSEC3 13 3 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg.com.	3600	IN	RRSIG	SOA 13 2 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg.com.	3600	IN	SOA	ns1.deleg.com. mail.deleg.com. 2026072201 14400 3600 604800 3600
 1	grav22vs18n31q559lo14snn0hice8s1.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd LB76M8BAMQEUD4I7DOM9BEVRLHOQEGJI NS RRSIG DELEG
@@ -356,7 +358,7 @@ EDNS: version: 0, flags: do; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 1, opcode: 0
 Reply to question for qname='deleg-only.insecure.deleg.com.', qtype=DELEG
 ##### +DO -DE direct A query
-1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd DGHGORE2RL1KT1ET31M1MTFT73S3SJ0F RRSIG DELEG
+1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd 995GKGQ1TUKH6OT90RMMRELJCH1L3JT6 RRSIG DELEG
 1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	RRSIG	NSEC3 13 3 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg.com.	3600	IN	RRSIG	SOA 13 2 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg.com.	3600	IN	SOA	ns1.deleg.com. mail.deleg.com. 2026072201 14400 3600 604800 3600
@@ -365,7 +367,7 @@ EDNS: version: 0, flags: do; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 1, opcode: 0
 Reply to question for qname='deleg-only.insecure.deleg.com.', qtype=A
 ##### +DO +DE referral
-1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd DGHGORE2RL1KT1ET31M1MTFT73S3SJ0F RRSIG DELEG
+1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd 995GKGQ1TUKH6OT90RMMRELJCH1L3JT6 RRSIG DELEG
 1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	RRSIG	NSEC3 13 3 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg-only.insecure.deleg.com.	3600	IN	DELEG	server-ipv4=192.0.2.1,192.0.2.2 server-ipv6=2001:db8:53::1,2001:db8:53::2 server-name=ns1.deleg-server-name.deleg.com.,ns2.deleg-server-name.deleg.com.
 1	deleg-only.insecure.deleg.com.	3600	IN	RRSIG	DELEG 13 4 3600 [expiry] [inception] [keytag] deleg.com. ...
@@ -381,7 +383,7 @@ EDNS: version: 0, flags: do de; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 1, opcode: 0
 Reply to question for qname='deleg-only.insecure.deleg.com.', qtype=DELEG
 ##### +DO +DE direct A query
-1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd DGHGORE2RL1KT1ET31M1MTFT73S3SJ0F RRSIG DELEG
+1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	NSEC3	1 [flags] 1 abcd 995GKGQ1TUKH6OT90RMMRELJCH1L3JT6 RRSIG DELEG
 1	96a8h8g6c0a3vpqud3gobtd0lk7iktfk.deleg.com.	3600	IN	RRSIG	NSEC3 13 3 3600 [expiry] [inception] [keytag] deleg.com. ...
 1	deleg-only.insecure.deleg.com.	3600	IN	DELEG	server-ipv4=192.0.2.1,192.0.2.2 server-ipv6=2001:db8:53::1,2001:db8:53::2 server-name=ns1.deleg-server-name.deleg.com.,ns2.deleg-server-name.deleg.com.
 1	deleg-only.insecure.deleg.com.	3600	IN	RRSIG	DELEG 13 4 3600 [expiry] [inception] [keytag] deleg.com. ...
@@ -781,4 +783,51 @@ Reply to question for qname='ns-preserving.deleg.com.', qtype=TYPE61695
 EDNS: version: 0, flags: de; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
 Reply to question for qname='ns-preserving.deleg.com.', qtype=A
+
+### Testing on-demand.deleg.com
+##### -DE referral
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='foo.on-demand.deleg.com.', qtype=A
+##### -DE direct TYPE61951 query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=TYPE61951
+##### -DE direct A query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=A
+##### +DE referral
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	.	8192	IN	OPT	
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='foo.on-demand.deleg.com.', qtype=A
+##### +DE direct TYPE61951 query
+0	on-demand.deleg.com.	3600	IN	TYPE61951	\# 1 48
+2	.	8192	IN	OPT	
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 1, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=TYPE61951
+##### +DE direct A query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	.	8192	IN	OPT	
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=A
 

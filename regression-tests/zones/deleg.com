@@ -69,3 +69,9 @@ ns-preserving.deleg.com.         3600 IN NS ns2.ns-preserving.deleg.com.
 ns-preserving.deleg.com.         3600 IN TYPE61695 \# 1 42
 ns1.ns-preserving.deleg.com.     3600 IN A  192.0.2.1
 ns2.ns-preserving.deleg.com.     3600 IN A  192.0.2.2
+
+on-demand.deleg.com.         3600 IN NS ns1.on-demand.deleg.com.
+on-demand.deleg.com.         3600 IN NS ns2.on-demand.deleg.com.
+on-demand.deleg.com.         3600 IN TYPE61951 \# 1 48
+ns1.on-demand.deleg.com.     3600 IN A  192.0.2.1
+ns2.on-demand.deleg.com.     3600 IN A  192.0.2.2

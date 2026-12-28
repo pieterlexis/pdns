@@ -776,3 +776,50 @@ EDNS: version: 0, flags: de; udp: 1232
 Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
 Reply to question for qname='ns-preserving.deleg.com.', qtype=A
 
+### Testing on-demand.deleg.com
+##### -DE referral
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='foo.on-demand.deleg.com.', qtype=A
+##### -DE direct TYPE61951 query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=TYPE61951
+##### -DE direct A query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=A
+##### +DE referral
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	.	8192	IN	OPT	
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='foo.on-demand.deleg.com.', qtype=A
+##### +DE direct TYPE61951 query
+0	on-demand.deleg.com.	3600	IN	TYPE61951	\# 1 48
+2	.	8192	IN	OPT	
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 1, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=TYPE61951
+##### +DE direct A query
+1	on-demand.deleg.com.	3600	IN	NS	ns1.on-demand.deleg.com.
+1	on-demand.deleg.com.	3600	IN	NS	ns2.on-demand.deleg.com.
+2	.	8192	IN	OPT	
+2	ns1.on-demand.deleg.com.	3600	IN	A	192.0.2.1
+2	ns2.on-demand.deleg.com.	3600	IN	A	192.0.2.2
+EDNS: version: 0, flags: de; udp: 1232
+Rcode: 0 (No Error), RD: 0, QR: 1, TC: 0, AA: 0, opcode: 0
+Reply to question for qname='on-demand.deleg.com.', qtype=A
+
