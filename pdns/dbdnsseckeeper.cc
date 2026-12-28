@@ -880,7 +880,8 @@ bool DNSSECKeeper::rectifyZone(const ZoneName& zone, string& error, string& info
         if(rr.qtype.getCode() == QType::NS && rr.qname != zone.operator const DNSName&()) {
           nsset.insert(rr.qname);
         }
-        if(rr.qtype.isDelegationType(false)) {
+        if(rr.qtype.isDelegationType()) {
+          // Delegation Types are *always* auth ath the parent
           delegnames[rr.qname].insert(rr.qtype);
         }
         if(rr.qtype.getCode() == QType::DS)

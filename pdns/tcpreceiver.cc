@@ -1163,7 +1163,7 @@ void TCPNameserver::axfrHints(XFRContext& ctx, vector<DNSZoneRecord>& zrrs)
 
       loopRR.dr.setContent(std::move(newRRC));
     }
-    if (QType::isDelegationType(loopRR.dr.d_type, false, true)) {
+    if (QType::isDelegationType(loopRR.dr.d_type)) {
       // TODO: add option for this
       ::pdns::auth::process_auto::processDelegAuto(loopRR, ctx.soa, s_DelegationAuto);
     }

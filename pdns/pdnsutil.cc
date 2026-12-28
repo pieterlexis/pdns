@@ -1175,7 +1175,7 @@ static int checkZoneRecords(DNSSECKeeper &dk, UeberBackend &B, const ZoneName& z
       DNSZoneRecord zr;
       B.lookup(QType(QType::ANY), zone.operator const DNSName&(), sd_p.domain_id);
       while(B.get(zr)) {
-        if (QType::isDelegationType(zr.dr.d_type, true)) {
+        if (QType::createsDelegation(zr.dr.d_type)) {
           ns = true;
           B.lookupEnd();
           break;
@@ -1353,7 +1353,7 @@ static int checkZoneRecords(DNSSECKeeper &dk, UeberBackend &B, const ZoneName& z
       // apex checks
       if (drr.qtype.getCode() == QType::NS) {
         hasNsAtApex=true;
-      } else if (drr.qtype.isDelegationType(false)) {
+      } else if (drr.qtype.isDelegationType()) {
         cout<<"[Warning] " + drr.qtype.toString() + " at apex in zone '"<<zone<<"', should not be here."<<endl;
         numwarnings++;
       }
@@ -1366,7 +1366,7 @@ static int checkZoneRecords(DNSSECKeeper &dk, UeberBackend &B, const ZoneName& z
         checkOcclusion.insert({drr.qname, drr.qtype});
       } else if (drr.qtype.getCode() == QType::A || drr.qtype.getCode() == QType::AAAA) {
         glue.insert(drr.qname);
-      } else if (drr.qtype.isDelegationType(false)) {
+      } else if (drr.qtype.isDelegationType()) {
         checkOcclusion.insert({drr.qname, drr.qtype});
       }
     }
@@ -1490,9 +1490,9 @@ static int checkZoneRecords(DNSSECKeeper &dk, UeberBackend &B, const ZoneName& z
       // a name does not occlude itself in the following situations:
       if (qname.first == drr.qname) {
         // NS does not occlude
-        if (qname.second.isDelegationType(true)) {
+        if (qname.second.createsDelegation()) {
           // ... DS or NS
-          if (drr.qtype.isDelegationType(true) || drr.qtype == QType::DS) {
+          if (drr.qtype.createsDelegation() || drr.qtype == QType::DS) {
             continue;
           }
           // ... presigned if RRSIG is for DS or NSEC
@@ -1568,21 +1568,21 @@ static int checkZoneRecords(DNSSECKeeper &dk, UeberBackend &B, const ZoneName& z
     ds_ns = false;
     done = (suppliedrecords != nullptr || !sd.db->doesDNSSEC());
     for( const auto &qname : checkOcclusion ) {
-      if( qname.second.isDelegationType(true) ) {
+      if( qname.second.createsDelegation() ) {
         if( qname.first == rr.qname ) {
           ds_ns = true;
         }
         if ( done ) {
           continue;
         }
-        if(!rr.auth || (rr.auth && rr.qtype.isDelegationType(false))) {
-          if( rr.qname.isPartOf( qname.first ) && ( qname.first != rr.qname || rr.qtype != QType::DS || rr.qtype.isDelegationType(false)) ) {
+        if(!rr.auth || (rr.auth && rr.qtype.isNsOmittingDelegationType())) {
+          if( rr.qname.isPartOf( qname.first ) && ( qname.first != rr.qname || rr.qtype != QType::DS || rr.qtype.isNsOmittingDelegationType(false)) ) {
             ok = done = true;
           }
           if( rr.qtype == QType::ENT && qname.first.isPartOf( rr.qname ) ) {
             ok = done = true;
           }
-        } else if( rr.qname.isPartOf( qname.first ) && ( ( qname.first != rr.qname || rr.qtype != QType::DS || rr.qtype.isDelegationType(false)) || rr.qtype == QType::NS ) ) {
+        } else if( rr.qname.isPartOf( qname.first ) && ( ( qname.first != rr.qname || rr.qtype != QType::DS || rr.qtype.isNsOmittingDelegationType(false)) || rr.qtype == QType::NS ) ) {
           ok = false;
           done = true;
         }

@@ -1411,7 +1411,7 @@ bool PacketHandler::tryReferral(DNSPacket& p, std::unique_ptr<DNSPacket>& r, con
 
   if (!nsOmittingDelExtRRSet.empty()) {
     if (d_delegationextension){
-      if (delegationPoint == target && p.qtype.isDelegationType(false, false)) {
+      if (delegationPoint == target && p.qtype.isDelegationType()) {
         // We have a direct query for a delegation type *at* the delegation point, don't send a delegation
         return false;
       }
@@ -1989,7 +1989,7 @@ bool PacketHandler::opcodeQueryInner2(DNSPacket& pkt, queryState &state, bool re
 
   DLOG(SLOG(g_log<<"Checking for referrals first, unless this is a DS or DelExt query"<<endl,
             d_slog->info(Logr::Debug, "Checking for referrals first, unless this is a DS or DelExt query")));
-  if(pkt.qtype.getCode() != QType::DS && !pkt.qtype.isDelegationType(false, false) && tryReferral(pkt, state.r, state.target, retargeted)) {
+  if(pkt.qtype.getCode() != QType::DS && !pkt.qtype.isDelegationType() && tryReferral(pkt, state.r, state.target, retargeted)) {
     return true;
   }
 
@@ -2111,7 +2111,7 @@ bool PacketHandler::opcodeQueryInner2(DNSPacket& pkt, queryState &state, bool re
     return true;
   }
 
-  if(pkt.qtype.isDelegationType(false, true) && weHaveUnauth && !weDone && !weRedirected && d_delegationextension) {
+  if(pkt.qtype.isDelegationType() && weHaveUnauth && !weDone && !weRedirected && d_delegationextension) {
     DLOG(SLOG(g_log<<"Q for DelExt of a name for which we do have NS, but for which we don't have DelExt; need to provide an AUTH answer that shows we don't"<<endl,
               d_slog->info(Logr::Debug, "Query for DelExt of a name for which we do have NS, but don't have any DelExt; need to provide an AUTH answer that shows this")));
     makeNOError(pkt, state.r, state.target, DNSName(), 1);
@@ -2127,7 +2127,7 @@ bool PacketHandler::opcodeQueryInner2(DNSPacket& pkt, queryState &state, bool re
   }
 
   // referral for DelExt query
-  if(pkt.qtype.isDelegationType(false, true)) {
+  if(pkt.qtype.isDelegationType()) {
     DLOG(SLOG(g_log<<"Qtype is DelExt"<<endl,
               d_slog->info(Logr::Debug, "QType is DelExt")));
     bool doReferral = true;
